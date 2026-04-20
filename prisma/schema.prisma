@@ -1,0 +1,96 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [uuid_ossp(map: "uuid-ossp"), vector]
+}
+
+model Profile {
+  id                String    @id @db.Uuid
+  bodyType          String?   @map("body_type")
+  skinTone          String?   @map("skin_tone")
+  stylePreferences  Json      @default("{}") @map("style_preferences")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("profiles")
+}
+
+model Item {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  name        String
+  category    String
+  subcategory String?
+  color       String?
+  brand       String?
+  size        String?
+  imageUrl    String?   @map("image_url")
+  embedding   Unsupported("vector(1536)")?
+  metadata    Json      @default("{}")
+  tags        String[]
+  occasions   String[]
+  seasons     String[]
+  lastWorn    DateTime? @map("last_worn") @db.Timestamptz
+  wearCount   Int       @default(0) @map("wear_count")
+  cost        Decimal?  @db.Decimal(10, 2)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([userId], map: "items_user_id_idx")
+  @@index([category], map: "items_category_idx")
+  @@index([tags], type: Gin, map: "items_tags_idx")
+  @@map("items")
+}
+
+model Outfit {
+  id        String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  name      String
+  itemIds   String[]  @map("item_ids")
+  occasion  String?
+  season    String?
+  rating    Int?
+  notes     String?
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([userId], map: "outfits_user_id_idx")
+  @@map("outfits")
+}
+
+enum BodyType {
+  rectangle
+  pear
+  hourglass
+  inverted_triangle
+  apple
+
+  @@map("body_type")
+}
+
+enum SkinTone {
+  fair
+  light
+  medium
+  tan
+  deep
+  rich
+
+  @@map("skin_tone")
+}
+
+enum Category {
+  tops
+  bottoms
+  dresses
+  outerwear
+  shoes
+  accessories
+
+  @@map("category")
+}
