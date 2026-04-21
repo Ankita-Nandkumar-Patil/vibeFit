@@ -15,7 +15,7 @@ const playfair = Playfair_Display({
 });
 
 export const metadata: Metadata = {
-  title: "Almirah - Your AI Fashion Closet",
+  title: "VibeFit - Your AI Fashion Closet",
   description: "Premium AI-powered wardrobe management and styling assistant",
 };
 

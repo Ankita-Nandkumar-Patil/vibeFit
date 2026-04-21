@@ -45,7 +45,7 @@ export default function DashboardLayout() {
     <div className="w-full">
       <div className="mb-16">
         <h1 className="text-5xl font-extralight tracking-tighter mb-4">
-          Welcome to your Almirah
+          Welcome to your VibeFit
         </h1>
         <p className="text-sm text-zinc-500">
           Your personal AI fashion designer & digital closet

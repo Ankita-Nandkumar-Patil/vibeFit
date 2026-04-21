@@ -48,7 +48,7 @@ export default function Home() {
             <div className="w-8 h-8 bg-black rounded-sm flex items-center justify-center">
               <span className="text-white font-light text-sm">A</span>
             </div>
-            <span className="font-light text-lg">Almirah</span>
+            <span className="font-light text-lg">VibeFit</span>
           </div>
           <div className="flex items-center gap-8">
             <Link href="/style-engine" className="text-sm text-gray-600 hover:text-black transition-colors">
@@ -209,7 +209,7 @@ export default function Home() {
               </div>
               <div className="space-y-4 text-gray-600">
                 <p className="leading-relaxed">
-                  Almirah uses <span className="font-medium text-black">AI-powered vector search</span> to understand 
+                  VibeFit uses <span className="font-medium text-black">AI-powered vector search</span> to understand 
                   your entire wardrobe and generate personalized outfit combinations based 
                   on your occasion, weather, and style preferences.
                 </p>
@@ -489,7 +489,7 @@ export default function Home() {
               <div className="w-8 h-8 bg-black rounded-sm flex items-center justify-center">
                 <span className="text-white font-light text-sm">A</span>
               </div>
-              <span className="font-light text-lg">Almirah</span>
+              <span className="font-light text-lg">VibeFit</span>
             </div>
             
             <div className="flex items-center gap-6">

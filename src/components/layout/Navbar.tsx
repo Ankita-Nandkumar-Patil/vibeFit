@@ -46,7 +46,7 @@ export default function Navbar() {
               <div className="w-8 h-8 bg-[#1A1A1A] rounded-sm flex items-center justify-center">
                 <span className="text-white font-light text-sm">A</span>
               </div>
-              <span className="font-light text-xl tracking-tight">Almirah</span>
+              <span className="font-light text-xl tracking-tight">VibeFit</span>
             </Link>
 
             {/* Navigation Items */}
@@ -93,7 +93,7 @@ export default function Navbar() {
               <div className="w-7 h-7 bg-[#1A1A1A] rounded-sm flex items-center justify-center">
                 <span className="text-white font-light text-xs">A</span>
               </div>
-              <span className="font-light text-lg tracking-tight">Almirah</span>
+              <span className="font-light text-lg tracking-tight">VibeFit</span>
             </Link>
 
             {/* Hamburger Menu */}
