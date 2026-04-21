@@ -42,7 +42,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-white">
       {/* Navigation */}
-      <nav className="fixed top-0 left-0 right-0 bg-white/80 backdrop-blur-md z-50 border-b border-gray-100">
+      <nav className="fixed top-0 left-0 right-0 bg-white/80 backdrop-blur-md z-40 border-b border-gray-100">
         <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 bg-black rounded-sm flex items-center justify-center">
@@ -93,7 +93,7 @@ export default function Home() {
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.3 }}
-            className="text-5xl md:text-7xl font-light tracking-tight text-gray-900 mb-6"
+            className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl xl:text-7xl font-light tracking-tight text-gray-900 mb-6"
           >
             Your Closet,<br />
             <span className="font-normal">Reimagined by AI</span>
@@ -103,7 +103,7 @@ export default function Home() {
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.4 }}
-            className="text-lg md:text-xl text-gray-600 max-w-2xl mx-auto mb-12"
+            className="text-base sm:text-lg md:text-xl text-gray-600 max-w-2xl mx-auto mb-8 md:mb-12 px-4 sm:px-0"
           >
             Transform your existing wardrobe into personalized outfits using advanced AI 
             that understands your style, body type, and occasions.
@@ -117,14 +117,14 @@ export default function Home() {
           >
             <Link 
               href="/style-engine"
-              className="inline-flex items-center gap-2 px-8 py-4 bg-black text-white rounded-sm hover:bg-gray-900 transition-all hover:gap-3"
+              className="inline-flex items-center gap-2 px-6 sm:px-8 py-3 sm:py-4 bg-black text-white rounded-sm hover:bg-gray-900 transition-all hover:gap-3 text-sm sm:text-base"
             >
               Try the Stylist
               <ArrowRight className="w-4 h-4" />
             </Link>
             <Link 
               href="/closet"
-              className="inline-flex items-center gap-2 px-8 py-4 bg-white text-black border border-gray-200 rounded-sm hover:bg-gray-50 transition-all"
+              className="inline-flex items-center gap-2 px-6 sm:px-8 py-3 sm:py-4 bg-white text-black border border-gray-200 rounded-sm hover:bg-gray-50 transition-all text-sm sm:text-base"
             >
               View Demo Closet
             </Link>
