@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { X, Upload, Sparkles, Check } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
+import toast from 'react-hot-toast';
 import type { Database } from '@/types/database.types';
 
 type NewItem = Omit<Database['public']['Tables']['items']['Insert'], 'id' | 'user_id' | 'created_at' | 'updated_at'>;
@@ -174,61 +175,10 @@ export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawer
       };
       reader.readAsDataURL(file);
 
-      // Upload to Supabase Storage
-      console.log('☁️ Starting Supabase upload...');
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${Math.random()}.${fileExt}`;
-      const filePath = `${fileName}`;
-      
-      console.log('☁️ Upload details:', {
-        bucket: 'wardrobe',
-        filePath: filePath,
-        fileExt: fileExt,
-        timestamp: new Date().toISOString()
-      });
-
-      console.log('☁️ Calling supabase.storage.upload...');
-      const { data: storageData, error: storageError } = await supabase.storage
-        .from('wardrobe')
-        .upload(filePath, file);
-
-      console.log('☁️ Upload response:', {
-        success: !storageError,
-        data: storageData,
-        error: storageError,
-        timestamp: new Date().toISOString()
-      });
-
-      if (storageError) {
-        console.error('❌ Storage error details:', {
-          message: storageError.message,
-          error: storageError,
-          statusCode: (storageError as any)?.statusCode,
-          details: JSON.stringify(storageError, null, 2)
-        });
-        alert(`Upload failed: ${storageError.message}`);
-        return;
-      }
-
-      console.log('✅ File uploaded successfully:', storageData);
-
-      // Get the Public URL
-      console.log('🔗 Getting public URL...');
-      const { data: urlData } = supabase.storage
-        .from('wardrobe')
-        .getPublicUrl(filePath);
-      
-      const publicUrl = urlData?.publicUrl;
-      console.log('🔗 Public URL:', publicUrl);
-
-      if (!publicUrl) {
-        console.error('❌ Failed to get public URL');
-        alert('Failed to get public URL for uploaded image');
-        return;
-      }
-
-      setUploadedImageUrl(publicUrl);
-      console.log('✅ Upload complete, moving to details step');
+      // Store the file for later upload via API
+      setImageFile(file);
+      console.log('✅ File stored, moving to details step');
+      toast.success('Image uploaded successfully!');
       setCurrentStep('details');
       
     } catch (error) {
@@ -238,7 +188,7 @@ export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawer
         stack: (error as any)?.stack,
         timestamp: new Date().toISOString()
       });
-      alert(`Upload failed: ${(error as any)?.message || 'Unknown error'}`);
+      toast.error(`Upload failed: ${(error as any)?.message || 'Unknown error'}`);
     }
     
     console.log('🔄 processImageFile END');
@@ -247,176 +197,104 @@ export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawer
   const handleAnalyze = async () => {
     console.log('🤖 handleAnalyze START', {
       formData,
-      uploadedImageUrl,
+      imageFile,
       timestamp: new Date().toISOString()
     });
     
     // Check required fields
-    if (!uploadedImageUrl) {
-      console.error('❌ No uploaded image URL');
-      alert('Please upload an image first');
+    if (!imageFile) {
+      console.error('❌ No image file');
+      toast.error('Please upload an image first');
       return;
     }
     
     if (!formData.name) {
       console.error('❌ No item name');
-      alert('Please enter an item name');
+      toast.error('Please enter an item name');
       return;
     }
     
     setCurrentStep('analyzing');
     
     try {
-      // Insert into the 'items' table with status 'processing'
-      console.log('💾 Inserting item into database...');
-      
-      // Using the specific user ID for testing
-      const userId = '0a1c549e-e13a-492d-9297-238d7656242a';
-      console.log('📝 Using user ID:', userId);
-      
-      // Insert with all required fields to satisfy TypeScript
-      const insertData: Database['public']['Tables']['items']['Insert'] = {
-        user_id: userId,
+      // Create FormData for the API request
+      const uploadData = new FormData();
+      uploadData.append('file', imageFile);
+      uploadData.append('userId', '0a1c549e-e13a-492d-9297-238d7656242a'); // Hardcoded for now
+      uploadData.append('itemData', JSON.stringify({
         name: formData.name,
         category: formData.category,
-        image_url: uploadedImageUrl,
-        // Include all fields with defaults to satisfy the type
-        subcategory: null,
-        color: null,
-        brand: formData.brand || null,
-        size: formData.size || null,
-        embedding: null,
-        metadata: {},
-        tags: [],
-        occasions: [],
-        seasons: [],
-        last_worn: null,
-        wear_count: 0,
-        cost: null
-      };
+        subcategory: formData.subcategory,
+        brand: formData.brand,
+        size: formData.size,
+        color: formData.color,
+        tags: formData.tags,
+        occasions: formData.occasions,
+        seasons: formData.seasons,
+        metadata: formData.metadata
+      }));
       
-      console.log('💾 Insert data:', insertData);
-      console.log('💾 About to call supabase.insert...');
+      console.log('📤 Calling /api/ingest...');
+      const loadingToast = toast.loading('Analyzing your clothing item...');
       
-      const { data: insertedItem, error: dbError } = await (supabase
-        .from('items')
-        .insert([insertData] as any)
-        .select()
-        .single()) as { 
-          data: Database['public']['Tables']['items']['Row'] | null; 
-          error: any 
-        };
-
-      console.log('💾 Database response:', {
-        success: !dbError,
-        data: insertedItem,
-        error: dbError,
-        timestamp: new Date().toISOString()
+      const response = await fetch('/api/ingest', {
+        method: 'POST',
+        body: uploadData
       });
-
-      if (dbError) {
-        console.error('❌ Database error details:', {
-          message: dbError.message,
-          code: dbError.code,
-          details: dbError.details,
-          hint: dbError.hint,
-          fullError: JSON.stringify(dbError, null, 2)
-        });
-        alert(`Database error: ${dbError.message}`);
+      
+      toast.dismiss(loadingToast);
+      
+      const result = await response.json();
+      console.log('📥 API Response:', { status: response.status, result });
+      
+      if (response.status === 422) {
+        // Non-clothing item detected
+        toast.error('VibeFit only accepts clothing. Try a different photo!');
+        setCurrentStep('upload');
+        setImageFile(null);
+        setImagePreview('');
+        return;
+      } else if (response.status === 500) {
+        // AI analysis error
+        toast.error('AI Analysis failed. Our robots are confused—please try again.');
+        setCurrentStep('details');
+        return;
+      } else if (!response.ok) {
+        // Other errors
+        toast.error(result.error || 'Something went wrong. Please try again.');
         setCurrentStep('details');
         return;
       }
-
-      console.log('✅ Item inserted successfully:', insertedItem);
-
-      // Poll for AI analysis results
-      console.log('🔄 Starting polling for AI results...');
-      let pollAttempts = 0;
-      const maxAttempts = 30;
       
-      // Clear any existing interval before starting a new one
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current);
+      // Success
+      console.log('✅ Item processed successfully:', result.data);
+      toast.success('AI analysis complete!');
+      
+      // Update the uploaded image URL
+      setUploadedImageUrl(result.data.imageUrl);
+      
+      // Set AI analysis results (you can expand this based on actual response)
+      setAiAnalysis({
+        suggestedTags: result.data.item?.tags || ['minimalist', 'casual', 'versatile'],
+        suggestedOccasions: result.data.item?.occasions || ['work', 'brunch', 'date night'],
+        colorDetected: result.data.item?.color || '#2C3E50',
+        styleNotes: result.data.item?.metadata?.styleNotes || 'Perfect for smart-casual occasions.'
+      });
+      
+      setFormData(prev => ({
+        ...prev,
+        color: result.data.item?.color || null,
+        tags: result.data.item?.tags || [],
+        occasions: result.data.item?.occasions || [],
+        image_url: result.data.imageUrl
+      }));
+      
+      setCurrentStep('review');
+      
+      // Start polling for AI enrichment if needed
+      if (result.data.item?.id) {
+        pollForAIEnrichment(result.data.item.id);
       }
-      
-      pollIntervalRef.current = setInterval(async () => {
-        pollAttempts++;
-        console.log(`🔄 Poll attempt ${pollAttempts}/${maxAttempts}`);
-        
-        const { data: updatedItem, error } = await supabase
-          .from('items')
-          .select('*')
-          .eq('id', insertedItem!.id)
-          .single() as {
-            data: Database['public']['Tables']['items']['Row'] | null;
-            error: any
-          };
-        
-        if (error) {
-          console.error('❌ Polling error:', error);
-          if (pollIntervalRef.current) {
-            clearInterval(pollIntervalRef.current);
-            pollIntervalRef.current = null;
-          }
-          setCurrentStep('review');
-          return;
-        }
-        
-        console.log('🔄 Poll result:', {
-          hasTags: !!(updatedItem?.tags && updatedItem.tags.length > 0),
-          tags: updatedItem?.tags,
-          updatedItem
-        });
-        
-        // Check if AI analysis is complete
-        if (updatedItem?.tags && updatedItem.tags.length > 0) {
-          console.log('✅ AI analysis complete');
-          if (pollIntervalRef.current) {
-            clearInterval(pollIntervalRef.current);
-            pollIntervalRef.current = null;
-          }
-          
-          setAiAnalysis({
-            suggestedTags: updatedItem?.tags || ['minimalist', 'casual', 'versatile'],
-            suggestedOccasions: updatedItem?.occasions || ['work', 'brunch', 'date night'],
-            colorDetected: updatedItem?.color || '#2C3E50',
-            styleNotes: (updatedItem?.metadata as any)?.styleNotes || 'Perfect for smart-casual occasions.'
-          });
-          
-          setFormData(prev => ({
-            ...prev,
-            color: updatedItem?.color || null,
-            tags: updatedItem?.tags || [],
-            occasions: updatedItem?.occasions || [],
-            image_url: uploadedImageUrl
-          }));
-          
-          setCurrentStep('review');
-        } else if (pollAttempts >= maxAttempts) {
-          console.log('⏱️ Polling timeout, using fallback data');
-          if (pollIntervalRef.current) {
-            clearInterval(pollIntervalRef.current);
-            pollIntervalRef.current = null;
-          }
-          
-          setAiAnalysis({
-            suggestedTags: ['minimalist', 'casual', 'versatile'],
-            suggestedOccasions: ['work', 'brunch', 'date night'],
-            colorDetected: '#2C3E50',
-            styleNotes: 'Perfect for smart-casual occasions.'
-          });
-          
-          setFormData(prev => ({
-            ...prev,
-            color: '#2C3E50',
-            tags: ['minimalist', 'casual', 'versatile'],
-            occasions: ['work', 'brunch', 'date night'],
-            image_url: uploadedImageUrl
-          }));
-          
-          setCurrentStep('review');
-        }
-      }, 1000);
       
     } catch (error) {
       console.error('❌ handleAnalyze ERROR:', {
@@ -425,24 +303,74 @@ export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawer
         stack: (error as any)?.stack,
         timestamp: new Date().toISOString()
       });
-      alert(`Analysis failed: ${(error as any)?.message || 'Unknown error'}`);
+      toast.error('AI Analysis failed. Our robots are confused—please try again.');
       setCurrentStep('details');
-      
-      // Log additional debugging info
-      console.error('❌ Debug info:', {
-        uploadedImageUrl,
-        formData,
-        supabaseClient: !!supabase,
-        supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL
-      });
     }
     
     console.log('🤖 handleAnalyze END');
   };
 
+  const pollForAIEnrichment = async (itemId: string) => {
+    console.log('🔄 Starting AI enrichment polling for item:', itemId);
+    let pollAttempts = 0;
+    const maxAttempts = 10;
+    
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+    }
+    
+    pollIntervalRef.current = setInterval(async () => {
+      pollAttempts++;
+      
+      if (!supabase) {
+        console.log('⏭️ Skipping poll - no Supabase client');
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+          pollIntervalRef.current = null;
+        }
+        return;
+      }
+      
+      const { data: updatedItem, error } = await (supabase as any)
+        .from('items')
+        .select('*')
+        .eq('id', itemId)
+        .single();
+      
+      if (error) {
+        console.error('❌ Polling error:', error);
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+          pollIntervalRef.current = null;
+        }
+        return;
+      }
+      
+      // Check if AI has enriched the data
+      if (updatedItem?.embedding || pollAttempts >= maxAttempts) {
+        console.log('✅ AI enrichment complete or timeout');
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+          pollIntervalRef.current = null;
+        }
+        
+        // Update with enriched data if available
+        if (updatedItem?.tags?.length > 0) {
+          setAiAnalysis(prev => ({
+            ...prev,
+            suggestedTags: updatedItem.tags || prev.suggestedTags,
+            suggestedOccasions: updatedItem.occasions || prev.suggestedOccasions,
+            colorDetected: updatedItem.color || prev.colorDetected
+          }));
+        }
+      }
+    }, 2000);
+  };
+
   const handleSave = () => {
     console.log('💾 handleSave triggered', formData);
     onSave?.(formData);
+    toast.success('Item added to your wardrobe!');
     handleClose();
   };
 
@@ -489,21 +417,25 @@ export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawer
 
   return (
     <>
-      {/* Overlay */}
-      <div className="drawer-overlay" onClick={handleClose} />
+      {/* Overlay with click-away functionality */}
+      <div 
+        className="drawer-overlay cursor-pointer" 
+        onClick={handleClose} 
+        aria-label="Close drawer"
+      />
 
       {/* Drawer */}
-      <div className="drawer-content">
+      <div className="drawer-content slide-in-right">
         <div className="h-full flex flex-col">
           {/* Header */}
           <div className="flex items-center justify-between p-6 border-b border-[#E5E5E5]">
             <h2 className="text-xl">Add to Wardrobe</h2>
             <button
               onClick={handleClose}
-              className="p-2 hover:bg-[#F9F9F9] rounded-full transition-colors"
+              className="p-2 hover:bg-[#F9F9F9] hover:text-red-500 rounded-full transition-all duration-200 group"
               aria-label="Close drawer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5 group-hover:scale-110 transition-transform" />
             </button>
           </div>
 
@@ -523,8 +455,17 @@ export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawer
                     console.log('🖱️ Input ref:', fileInputRef.current);
                     fileInputRef.current?.click();
                   }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  aria-label="Click to upload image"
                 >
-                  <Upload className="w-12 h-12 mx-auto mb-4 text-[#999999]" />
+                  <Upload className="w-12 h-12 mx-auto mb-4 text-[#999999]" aria-hidden="true" />
                   <h3 className="mb-2">Upload Image</h3>
                   <p className="text-sm text-[#666666]">
                     Drag and drop or click to browse
@@ -625,7 +566,7 @@ export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawer
                       await handleAnalyze();
                     } catch (error) {
                       console.error('❌ Button click error:', error);
-                      alert('An error occurred. Check console for details.');
+                      toast.error('An error occurred. Check console for details.');
                     }
                   }}
                   disabled={!formData.name}
@@ -698,7 +639,7 @@ export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawer
           </div>
 
           {/* Step Indicator */}
-          <div className="p-6 border-t border-[#E5E5E5]">
+          <div className="p-4 sm:p-6 border-t border-[#E5E5E5]" role="navigation" aria-label="Progress steps">
             <div className="flex items-center justify-between">
               {['upload', 'details', 'analyzing', 'review'].map((step, index) => (
                 <div
@@ -708,7 +649,7 @@ export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawer
                   }`}
                 >
                   <div
-                    className={`w-2 h-2 rounded-full transition-colors ${
+                    className={`w-3 h-3 sm:w-2 sm:h-2 rounded-full transition-colors ${
                       currentStep === step || 
                       ['upload', 'details', 'analyzing', 'review'].indexOf(currentStep) > index
                         ? 'bg-[#1A1A1A]'

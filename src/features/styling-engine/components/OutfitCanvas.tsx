@@ -62,7 +62,7 @@ export default function OutfitCanvas() {
   const renderItemCard = (item: Item, category: string) => (
     <div 
       className={`
-        relative border border-zinc-100 p-16 bg-white
+        relative border border-zinc-100 p-8 sm:p-12 md:p-16 bg-white
         transition-all duration-700 transform
         ${isAnimating ? 'opacity-0 translate-y-4' : 'opacity-100 translate-y-0'}
       `}
@@ -71,7 +71,7 @@ export default function OutfitCanvas() {
         {category}
       </span>
       <div className="text-center">
-        <span className="text-2xl uppercase tracking-wider text-zinc-900">
+        <span className="text-lg sm:text-xl md:text-2xl uppercase tracking-wider text-zinc-900">
           {item.name.toUpperCase()}
         </span>
       </div>
@@ -80,10 +80,10 @@ export default function OutfitCanvas() {
 
   return (
     <div className="w-full">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6 lg:gap-8">
+        <div className="lg:col-span-2 order-2 lg:order-1">
           <div className="mb-12">
-            <h1 className="text-5xl font-extralight tracking-tighter mb-2">
+            <h1 className="text-3xl md:text-4xl lg:text-5xl font-extralight tracking-tighter mb-2">
               Today&apos;s Ensemble
             </h1>
             <p className="text-[10px] uppercase tracking-[0.4em] text-zinc-500">
@@ -107,24 +107,24 @@ export default function OutfitCanvas() {
             {renderItemCard(selectedLayer, 'LAYER')}
           </div>
           
-          <div className="mt-12 flex gap-4">
+          <div className="mt-8 lg:mt-12 flex flex-col sm:flex-row gap-3 sm:gap-4">
             <Button 
               onClick={handleShuffle}
               variant="outline"
-              className="min-w-[150px]"
+              className="w-full sm:w-auto sm:min-w-[150px] justify-center"
             >
               Re-style
             </Button>
             <Button 
               variant="outline"
-              className="min-w-[150px]"
+              className="w-full sm:w-auto sm:min-w-[150px] justify-center"
             >
               Add to VibeFit
             </Button>
           </div>
         </div>
         
-        <div className="lg:col-span-1">
+        <div className="lg:col-span-1 order-1 lg:order-2">
           <AIVerdict 
             top={selectedTop}
             bottom={selectedBottom}
