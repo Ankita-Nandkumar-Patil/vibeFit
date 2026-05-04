@@ -1,20 +1,41 @@
-import { createClient } from '@supabase/supabase-js'
+import { createServerClient, type CookieOptions } from '@supabase/ssr'
+import { cookies } from 'next/headers'
 import { Database } from '@/types/database.types'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 
-export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-  },
-  global: {
-    headers: {
-      'x-application-name': 'almirah'
+/**
+ * Creates a Supabase client for use in Server Actions, Route Handlers, and Server Components.
+ * This client automatically handles session persistence via cookies.
+ * In Next.js 15+, cookies() is a Promise and must be awaited.
+ */
+
+export async function createClient() { // Add 'async'
+  const cookieStore = await cookies() // Add 'await'
+
+  return createServerClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        get(name: string) {
+          return cookieStore.get(name)?.value
+        },
+        set(name: string, value: string, options: CookieOptions) {
+          try {
+            cookieStore.set({ name, value, ...options })
+          } catch (error) {}
+        },
+        remove(name: string, options: CookieOptions) {
+          try {
+            cookieStore.set({ name, value: '', ...options })
+          } catch (error) {}
+        },
+      },
     }
-  }
-})
+  )
+}
 
 // Helper for vector operations
 export async function generateEmbedding(text: string): Promise<number[]> {
@@ -37,14 +58,15 @@ export async function generateEmbedding(text: string): Promise<number[]> {
 
 // Storage helpers
 export function getStorageUrl(path: string): string {
-  return `${supabaseUrl}/storage/v1/object/public/wardrobe-images/${path}`
+  return `${supabaseUrl}/storage/v1/object/public/wardrobe/${path}`
 }
 
-export async function uploadImage(userId: string, file: File): Promise<string> {
-  const fileName = `${userId}/${Date.now()}-${file.name}`
+export async function uploadImage(supabase: any, userId: string, file: File): Promise<string> {
+  const fileExt = file.name.split('.').pop()
+  const fileName = `${userId}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`
   
   const { error } = await supabase.storage
-    .from('wardrobe-images')
+    .from('wardrobe')
     .upload(fileName, file, {
       cacheControl: '3600',
       upsert: false
@@ -55,25 +77,49 @@ export async function uploadImage(userId: string, file: File): Promise<string> {
   return getStorageUrl(fileName)
 }
 
-// Database helpers
+/**
+ * Database helpers for vector similarity search.
+ * IMPORTANT: Always include filter_user_id to maintain multi-tenant isolation.
+ */
 export async function findSimilarItems(
+  supabase: any,
   embedding: number[],
   threshold = 0.7,
   limit = 10,
   userId?: string
 ) {
+  if (!userId) {
+    console.warn('⚠️ findSimilarItems called without userId. Results may be empty or insecure.');
+  }
+
   // TODO: Implement RPC function 'search_similar_items' in Supabase
   // This function will use pgvector for similarity search
-  // const { data, error } = await supabase.rpc('search_similar_items', {
-  //   query_embedding: JSON.stringify(embedding),
-  //   match_threshold: threshold,
-  //   match_count: limit,
-  //   filter_user_id: userId
-  // })
-  //
-  // if (error) throw error
-  // return data
+  // Ensure the SQL function handles the user_id filter:
+  // 
+  // CREATE OR REPLACE FUNCTION search_similar_items (
+  //   query_embedding vector(1536),
+  //   match_threshold float,
+  //   match_count int,
+  //   filter_user_id uuid
+  // ) RETURNS TABLE (...) AS $$
+  //   SELECT * FROM items 
+  //   WHERE user_id = filter_user_id 
+  //   AND 1 - (items.embedding <=> query_embedding) > match_threshold
+  //   ORDER BY items.embedding <=> query_embedding ASC
+  //   LIMIT match_count;
+  // $$ LANGUAGE plpgsql;
+
+  /*
+  const { data, error } = await supabase.rpc('search_similar_items', {
+    query_embedding: JSON.stringify(embedding),
+    match_threshold: threshold,
+    match_count: limit,
+    filter_user_id: userId
+  })
+
+  if (error) throw error
+  return data
+  */
   
-  // Temporary mock return until Supabase RPC is configured
   return []
 }

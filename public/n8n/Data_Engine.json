@@ -1,0 +1,334 @@
+{
+  "name": "Data Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wardrobe-ingestion",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -816,
+        -336
+      ],
+      "id": "986bb252-a556-4d4c-9922-3b37a73c9f2d",
+      "name": "Webhook",
+      "webhookId": "2f24f271-439a-4e24-a9b8-9e82f9470f57"
+    },
+    {
+      "parameters": {
+        "content": "The Trigger: A Supabase Webhook fires, hitting your n8n tunnel.",
+        "height": 80,
+        "width": 224
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -864,
+        -464
+      ],
+      "typeVersion": 1,
+      "id": "e8ff48d3-e00c-43ac-9e52-25fa0e41ab12",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "Feature Extraction: Gemini 2.5 Flash transforms raw pixels into a structured JSON schema (fabric, category, style).",
+        "height": 96,
+        "width": 256
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -416,
+        -320
+      ],
+      "typeVersion": 1,
+      "id": "647702a1-52b6-4938-af44-0ac5ada51940",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "Semantic Encoding: OpenAI generates a 1536-dimension embedding for high-accuracy RAG retrieval.",
+        "height": 96
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        32,
+        -320
+      ],
+      "typeVersion": 1,
+      "id": "a7ca070a-482e-4c1b-b256-b050e27a77a5",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "Database Indexing: Syncing the vector back to pgvector to enable intent-based searching.",
+        "height": 80,
+        "width": 256
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        368,
+        -304
+      ],
+      "typeVersion": 1,
+      "id": "e512fb42-b846-4f06-b337-7cef10ecd0e5",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "\nINGESTION PIPELINE",
+        "height": 80,
+        "width": 182,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -192,
+        -576
+      ],
+      "typeVersion": 1,
+      "id": "4809e798-9d41-4937-9d12-5bf3986f7ac7",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.body.record.image_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -576,
+        -176
+      ],
+      "id": "ade956e5-7571-4297-b724-c0ba636a0479",
+      "name": "Fetch Image Buffer"
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "text": "Analyze this clothing item. Categorize the item into exactly one of these categories (lowercase only): tops, bottoms, dresses, outerwear, shoes, accessories. Do not use any other labels. Respond ONLY with a JSON object using these exact keys:\n{\n\"color\": \"the primary color name\",\n\"category\": \"e.g., Topwear, Bottomwear, Footwear\",\n\"subcategory\": \"e.g., T-Shirt, Jeans, Sneaker\",\n\"tags\": [\"list\", \"of\", \"attributes\", \"like\", \"fabric\", \"style\"],\n\"occasions\": [\"e.g., Formal, Casual\"],\n\"seasons\": [\"e.g., Summer, Winter\"]\n}",
+        "inputType": "binary",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -336,
+        -176
+      ],
+      "id": "b13a98b1-5c57-404c-aa5d-63e146310b3c",
+      "name": "Gemini Vision Engine",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "KTEb1ED3xBOpp2bF",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Grab and clean the Gemini output\nconst rawText = $input.first().json.content.parts[0].text;\nconst cleanJson = rawText.replace(/```json|```/g, \"\").trim();\nconst item = JSON.parse(cleanJson);\n\n// 2. The \"Stringification\" Logic (For Vector Search)\n// We merge metadata into a semantic sentence for the Embedding model.\nconst searchString = `\n  A ${item.color} ${item.subcategory} categorized as ${item.category}. \n  Style: ${item.tags?.join(', ') || 'minimal'}. \n  Occasion: ${item.occasions?.join(', ') || 'any'}. \n  Season: ${item.seasons?.join(', ') || 'all-year'}.\n`.replace(/\\s+/g, ' ').trim();\n\n// 3. Return the item + the new searchString\nreturn {\n  ...item,\n  searchString \n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        -176
+      ],
+      "id": "b34aef67-d732-4457-aab6-1221f23a8772",
+      "name": "Payload Sanitizer"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "text-embedding-3-small"
+            },
+            {
+              "name": "input",
+              "value": "={{ $json.searchString }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        112,
+        -176
+      ],
+      "id": "64adb400-59d5-444e-97e3-55c08a365cc3",
+      "name": "OpenAI Vectorizer",
+      "credentials": {
+        "openAiApi": {
+          "id": "9Ys7aDFZkgAoMn3B",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "items",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Webhook').item.json.body.record.id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "color",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.color }}"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "={{ $('Webhook').item.json.body.record.category }}"
+            },
+            {
+              "fieldId": "subcategory",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.subcategory }}"
+            },
+            {
+              "fieldId": "tags",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.tags }}"
+            },
+            {
+              "fieldId": "occasions",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.occasions }}"
+            },
+            {
+              "fieldId": "seasons",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.seasons }}"
+            },
+            {
+              "fieldId": "embedding",
+              "fieldValue": "={{ $json.data[0].embedding }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        416,
+        -176
+      ],
+      "id": "1835c02a-d2f6-4c93-853d-e7f86dc85cc1",
+      "name": "Supabase Vector Sync",
+      "executeOnce": false,
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "FCyrzWl3JInOTKgt",
+          "name": "Supabase account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Fetch Image Buffer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Image Buffer": {
+      "main": [
+        [
+          {
+            "node": "Gemini Vision Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Vision Engine": {
+      "main": [
+        [
+          {
+            "node": "Payload Sanitizer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload Sanitizer": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Vectorizer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Vectorizer": {
+      "main": [
+        [
+          {
+            "node": "Supabase Vector Sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "8cbab76b-6782-4830-9f98-5bdb3187fc12",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f069f279c97645e8f7aba7b868227e3d5f7e530233af63e620b6f8bbc4cc853d"
+  },
+  "id": "9tex8xhmyDuSDEXD",
+  "tags": [
+    {
+      "updatedAt": "2026-04-20T15:42:27.982Z",
+      "createdAt": "2026-04-20T15:42:27.982Z",
+      "id": "6gQB8dHYkQ2hTRDn",
+      "name": "vibeFit"
+    }
+  ]
+}

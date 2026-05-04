@@ -5,11 +5,12 @@ const WEBHOOK_TIMEOUT = 30000; // 30 seconds
 
 /**
  * Client-side function to get outfit recommendations via our API route
- * This avoids CORS issues by proxying through Next.js API
+ * This avoids CORS issues by proxying through Next.js API.
+ * user_id is now optional as the API route will extract it from the session.
  */
 export async function getOutfitRecommendation(
   vibe: string, 
-  userId: string = '0a1c549e-e13a-492d-9297-238d7656242a'
+  userId?: string
 ): Promise<OutfitRecommendation> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT);
@@ -19,7 +20,7 @@ export async function getOutfitRecommendation(
     
     const requestBody: VibeRequest = {
       vibe: vibe.trim(),
-      user_id: userId
+      user_id: userId || '' // API route will override this with session ID
     };
 
     const response = await fetch('/api/recommend', {
@@ -123,7 +124,6 @@ export async function fetchFromN8n(requestBody: VibeRequest): Promise<OutfitReco
         statusText: response.statusText
       });
       
-      // Throw specific errors based on status code
       if (response.status === 404) {
         throw new Error('n8n webhook not found. Ensure n8n is running and the webhook URL is correct.');
       } else if (response.status >= 500) {
@@ -133,42 +133,30 @@ export async function fetchFromN8n(requestBody: VibeRequest): Promise<OutfitReco
       }
     }
 
-    // Parse the JSON response
     const data = await response.json();
-    
-    // Log the response for debugging
     console.log('📦 [Server] n8n response:', JSON.stringify(data, null, 2));
     
-    // Handle different response formats from n8n
     let recommendationData;
     
-    // Handle direct object response (current n8n format)
     if (data && typeof data === 'object' && !Array.isArray(data) && data.outfit_name) {
       console.log('✅ [Server] Received direct object with outfit_name');
       recommendationData = data;
     }
-    // Handle array response (for backwards compatibility)
     else if (Array.isArray(data) && data.length > 0) {
       console.log('✅ [Server] Received array format, taking first item');
       recommendationData = data[0];
     }
-    // Handle "Workflow was started" message
     else if (data && typeof data === 'object' && data.message === 'Workflow was started') {
       throw new Error('n8n webhook is running in async mode. Please configure the webhook to "Respond when workflow finishes" instead of "Respond immediately"');
     }
-    // Handle unexpected format
     else {
       console.error('❌ [Server] Invalid n8n response format');
-      console.error('Received type:', typeof data);
-      console.error('Received value:', data);
       throw new Error(`Invalid n8n response format. Expected object with outfit_name or array. Got: ${JSON.stringify(data)}`);
     }
     
-    // Extract fields - n8n sends outfit_name, styling_tips, and image_url
     const outfitName = recommendationData.outfit_name;
     const stylingTips = recommendationData.styling_tips;
     
-    // Convert image_url to items array format that the UI expects
     const items = recommendationData.image_url ? [{
       id: '1',
       name: outfitName || 'Styled Outfit',
@@ -176,7 +164,6 @@ export async function fetchFromN8n(requestBody: VibeRequest): Promise<OutfitReco
       category: 'outfit'
     }] : [];
     
-    // Validate required fields
     if (!outfitName || !stylingTips || items.length === 0) {
       console.error('❌ [Server] Invalid n8n response structure:', {
         received: recommendationData,
@@ -191,7 +178,6 @@ export async function fetchFromN8n(requestBody: VibeRequest): Promise<OutfitReco
       }`);
     }
 
-    // Normalize the response to our expected format
     const normalizedResponse: OutfitRecommendation = {
       outfit_name: outfitName,
       styling_tips: stylingTips,
@@ -201,15 +187,6 @@ export async function fetchFromN8n(requestBody: VibeRequest): Promise<OutfitReco
       confidence_score: recommendationData.confidence_score
     };
     
-    // Log the cleaned data for verification
-    console.log('🧹 [Server] Cleaned Data:', {
-      outfit_name: normalizedResponse.outfit_name,
-      styling_tips: normalizedResponse.styling_tips.substring(0, 100) + '...',
-      items_count: normalizedResponse.items.length,
-      first_item: normalizedResponse.items[0]
-    });
-
-    // Add debug info in development mode
     if (process.env.NODE_ENV === 'development') {
       normalizedResponse.debug = {
         rawN8nResponse: data,
@@ -239,7 +216,6 @@ export async function fetchFromN8n(requestBody: VibeRequest): Promise<OutfitReco
       throw new Error('n8n request timed out after 30 seconds');
     }
     
-    // Check if n8n is likely offline
     if (error.cause?.code === 'ECONNREFUSED' || error.message.includes('ECONNREFUSED')) {
       console.error('🔴 [Server] n8n appears to be offline');
       throw new Error('Cannot connect to n8n. Please ensure n8n is running on port 5678.');
@@ -290,7 +266,6 @@ export function getFallbackRecommendation(vibe: string): OutfitRecommendation {
     confidence_score: 0.92
   };
 
-  // Add debug info for fallback in development mode
   if (process.env.NODE_ENV === 'development') {
     recommendation.debug = {
       rawN8nResponse: { fallback: true, message: 'Using fallback recommendation' },
@@ -309,8 +284,6 @@ export function getFallbackRecommendation(vibe: string): OutfitRecommendation {
       },
       responseWrapper: 'fallback (no n8n)'
     };
-    
-    console.log('🔄 Fallback recommendation includes debug info');
   }
 
   return recommendation;

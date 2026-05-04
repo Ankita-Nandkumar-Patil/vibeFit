@@ -1,0 +1,236 @@
+{
+  "name": "Recommendation Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "recommend-outfit",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -2288,
+        -544
+      ],
+      "id": "2615937f-2ce0-4679-90aa-c7685bad6e61",
+      "name": "Webhook",
+      "webhookId": "bc777a86-9ea4-4e61-ba2c-bb7d17503bce"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "=text-embedding-3-small"
+            },
+            {
+              "name": "input",
+              "value": "={{ $json.body.vibe }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1984,
+        -544
+      ],
+      "id": "e7222e7f-e8f0-408e-9fbe-72311f4be32c",
+      "name": "OpenAi Embeddings",
+      "credentials": {
+        "openAiApi": {
+          "id": "9Ys7aDFZkgAoMn3B",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "RETRIEVAL ENGINE",
+        "height": 80,
+        "width": 192,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -1744,
+        -832
+      ],
+      "typeVersion": 1,
+      "id": "fde13ff1-910a-474b-99a2-7b14db2f26da",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hvjjuufxgzxelfhekhha.supabase.co/rest/v1/rpc/match_items",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpMultipleHeadersAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh2amp1dWZ4Z3p4ZWxmaGVraGhhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzMjQ4MDEsImV4cCI6MjA5MTkwMDgwMX0.bqfpLgpKqIrcGZ03kqv85bPqPuyUlwrFJ9P1w5_YZaM"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "query_embedding",
+              "value": "={{ $json.data[0].embedding }}"
+            },
+            {
+              "name": "match_threshold",
+              "value": "0.4"
+            },
+            {
+              "name": "match_count",
+              "value": "5"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -1712,
+        -544
+      ],
+      "id": "9b165f45-fd06-4981-bb1f-2c035e6979b7",
+      "name": "Supabase RPC",
+      "credentials": {
+        "httpMultipleHeadersAuth": {
+          "id": "anBLROaLSdkPouSt",
+          "name": "Multiple Headers Auth account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=User Request: {{ $('Webhook').item.json.body.vibe }}\nFound Item: {{ $json.name }}\nCategory: {{ $json.category }}\n\nYou are a high-end fashion stylist. Based on the user's request and the item found in their closet, create a styling recommendation.\n\nYou MUST return a valid JSON object with these exact keys:\n\n'outfit_name': A creative name for the look.\n\n'styling_tips': 2 sentences of professional advice.\n\n'image_url': Use this exact value: {{ $json.image_url }}\n\nReturn ONLY the JSON."
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -1504,
+        -544
+      ],
+      "id": "5c3181d4-a7f2-4791-ac98-342adc5acfd3",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "KTEb1ED3xBOpp2bF",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Add a Code Node after Gemini\nconst item = $input.item.json;\nlet text = item.content.parts[0].text;\n\n// 1. Remove Markdown formatting\ntext = text.replace(/```json/g, \"\").replace(/```/g, \"\").trim();\n\n// 2. Parse and return\ntry {\n  const parsed = JSON.parse(text);\n  return {\n    outfit_name: parsed.outfit_name,\n    styling_tips: parsed.styling_tips,\n    image_url: parsed.image_url || item.image_url // Fallback to original image_url\n  };\n} catch (e) {\n  return { error: \"Failed to parse stylist advice\", raw: text };\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1136,
+        -544
+      ],
+      "id": "a597fc91-304d-42a6-90d9-e1d0e5e1e7d3",
+      "name": "data transforming node"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "OpenAi Embeddings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAi Embeddings": {
+      "main": [
+        [
+          {
+            "node": "Supabase RPC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase RPC": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "data transforming node",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "8303aeca-e32e-4fdd-98b2-2be86a6440ca",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f069f279c97645e8f7aba7b868227e3d5f7e530233af63e620b6f8bbc4cc853d"
+  },
+  "id": "bwSYbU2LXgaeezdt",
+  "tags": [
+    {
+      "updatedAt": "2026-04-17T13:14:21.095Z",
+      "createdAt": "2026-04-17T13:14:21.095Z",
+      "id": "WeeVmsF6sJxP7y9c",
+      "name": "almirah"
+    }
+  ]
+}

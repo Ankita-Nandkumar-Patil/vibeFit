@@ -1,14 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@/lib/supabase';
 import { fetchFromN8n, getFallbackRecommendation } from '@/features/style-engine/api/outfit-recommendations';
 import type { VibeRequest, APIErrorResponse, OutfitRecommendation } from '@/features/style-engine/types';
 
 /**
  * POST /api/recommend
- * Proxies outfit recommendation requests to n8n webhook to avoid CORS issues
+ * Proxies outfit recommendation requests to n8n webhook.
+ * Now extracts user_id from the SSR session for security and multi-tenancy.
  */
 export async function POST(request: NextRequest) {
   try {
-    // Parse and validate request body
+    const supabase = await createClient();
+    
+    // 1. Validate Session
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    
+    if (authError || !user) {
+      return NextResponse.json(
+        { 
+          error: 'Unauthorized',
+          message: 'You must be signed in to get recommendations',
+          statusCode: 401
+        } as APIErrorResponse,
+        { status: 401 }
+      );
+    }
+
+    // 2. Parse and validate request body
     let body: VibeRequest;
     
     try {
@@ -38,17 +56,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!body.user_id || typeof body.user_id !== 'string') {
-      console.error('❌ [API] Missing or invalid user_id field');
-      return NextResponse.json(
-        { 
-          error: 'Bad Request',
-          message: 'Missing or invalid "user_id" field',
-          statusCode: 400
-        } as APIErrorResponse,
-        { status: 400 }
-      );
-    }
+    // Override body.user_id with the actual session user ID
+    body.user_id = user.id;
 
     // Trim vibe and ensure it's not empty
     body.vibe = body.vibe.trim();
@@ -69,7 +78,7 @@ export async function POST(request: NextRequest) {
       timestamp: new Date().toISOString()
     });
 
-    // Call the n8n webhook from server-side
+    // 3. Call the n8n webhook from server-side
     let data: OutfitRecommendation;
     
     try {
@@ -79,7 +88,6 @@ export async function POST(request: NextRequest) {
       
       // Handle specific error cases
       if (error.message.includes('Cannot connect to n8n')) {
-        // In development, return fallback when n8n is offline
         if (process.env.NODE_ENV === 'development') {
           console.log('🔄 [API] Using fallback for development (n8n offline)');
           data = getFallbackRecommendation(body.vibe);
@@ -108,7 +116,6 @@ export async function POST(request: NextRequest) {
       }
       
       if (error.message.includes('Invalid response format')) {
-        // In development, include more details about what went wrong
         const detailedMessage = process.env.NODE_ENV === 'development' 
           ? error.message 
           : 'Received invalid data from style engine.';
@@ -127,7 +134,6 @@ export async function POST(request: NextRequest) {
         );
       }
       
-      // Generic server error
       return NextResponse.json(
         { 
           error: 'Internal Server Error',
@@ -145,11 +151,9 @@ export async function POST(request: NextRequest) {
       timestamp: new Date().toISOString()
     });
 
-    // Return the successful response
     return NextResponse.json(data);
 
   } catch (unexpectedError: any) {
-    // Catch any unexpected errors
     console.error('💥 [API] Unexpected error:', unexpectedError);
     
     return NextResponse.json(
@@ -164,7 +168,6 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Optional: Add OPTIONS method for CORS preflight if needed
 export async function OPTIONS(request: NextRequest) {
   return new NextResponse(null, { 
     status: 200,

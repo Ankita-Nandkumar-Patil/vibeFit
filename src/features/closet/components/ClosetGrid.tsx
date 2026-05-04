@@ -5,6 +5,7 @@ import EmptyState from './EmptyState';
 import WardrobeCard from './WardrobeCard';
 import { createClient } from '@/utils/supabase/client';
 import type { Database } from '@/types/database.types';
+import type { User } from '@supabase/supabase-js';
 
 type WardrobeItem = Database['public']['Tables']['items']['Row'];
 
@@ -16,26 +17,53 @@ interface ClosetGridProps {
 export default function ClosetGrid({ onAddItem, onEditItem }: ClosetGridProps) {
   const [items, setItems] = useState<WardrobeItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [user, setUser] = useState<User | null>(null);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   
-  // Hardcoded user ID - TODO: Replace with auth context when ready
-  const userId = '0a1c549e-e13a-492d-9297-238d7656242a';
   const supabase = createClient();
 
-  // Fetch real data from Supabase
+  // 1. Handle Authentication State
+  useEffect(() => {
+    const checkUser = async () => {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        setUser(user);
+      } catch (err) {
+        console.error('❌ Auth check failed:', err);
+      } finally {
+        setAuthLoading(false);
+      }
+    };
+
+    checkUser();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+    });
+
+    return () => subscription.unsubscribe();
+  }, [supabase]);
+
+  // 2. Fetch real data from Supabase with user_id filter
   useEffect(() => {
     const fetchItems = async () => {
+      if (!user) {
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       
       try {
-        console.log('📦 Fetching wardrobe items for user:', userId);
+        console.log('📦 Fetching wardrobe items for user:', user.id);
         
         const { data, error } = await supabase
           .from('items')
           .select('*')
-          .eq('user_id', userId)
+          .eq('user_id', user.id)
           .order('created_at', { ascending: false })
           .limit(20);
         
@@ -55,11 +83,13 @@ export default function ClosetGrid({ onAddItem, onEditItem }: ClosetGridProps) {
       }
     };
 
-    fetchItems();
-  }, []);
+    if (!authLoading) {
+      fetchItems();
+    }
+  }, [user, authLoading, supabase]);
 
   const loadMore = useCallback(async () => {
-    if (!hasMore || isLoadingMore) return;
+    if (!hasMore || isLoadingMore || !user) return;
     
     setIsLoadingMore(true);
     
@@ -67,7 +97,7 @@ export default function ClosetGrid({ onAddItem, onEditItem }: ClosetGridProps) {
       const { data, error } = await supabase
         .from('items')
         .select('*')
-        .eq('user_id', userId)
+        .eq('user_id', user.id)
         .order('created_at', { ascending: false })
         .range(page * 20, (page + 1) * 20 - 1);
       
@@ -83,7 +113,7 @@ export default function ClosetGrid({ onAddItem, onEditItem }: ClosetGridProps) {
     } finally {
       setIsLoadingMore(false);
     }
-  }, [hasMore, isLoadingMore, page]);
+  }, [hasMore, isLoadingMore, page, user, supabase]);
 
   // Infinite scroll handler
   useEffect(() => {
@@ -99,16 +129,14 @@ export default function ClosetGrid({ onAddItem, onEditItem }: ClosetGridProps) {
   }, [loadMore]);
 
   const handleFavorite = (item: WardrobeItem) => {
-    // Implement favorite functionality
     console.log('Favorited:', item.id);
   };
 
   const handleWear = (item: WardrobeItem) => {
-    // Implement wear tracking
     console.log('Worn:', item.id);
   };
 
-  if (loading) {
+  if (authLoading || loading) {
     return (
       <div className="closet-grid">
         {[...Array(8)].map((_, i) => (
@@ -120,6 +148,15 @@ export default function ClosetGrid({ onAddItem, onEditItem }: ClosetGridProps) {
             </div>
           </div>
         ))}
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-center">
+        <h3 className="text-xl font-light mb-4">Your closet is waiting</h3>
+        <p className="text-[#666666] mb-8">Please sign in to view and manage your wardrobe.</p>
       </div>
     );
   }
