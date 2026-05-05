@@ -15,12 +15,19 @@ export const IngestionState = Annotation.Root({
   // The extracted metadata (validated against data_contracts.md)
   metadata: Annotation<{
     category?: 'tops' | 'bottoms' | 'outerwear' | 'shoes' | 'accessories';
+    subcategory?: string; // e.g., 'sweater', 't-shirt'
     fabric?: string;
-    vibe?: 'minimalist' | 'luxe' | 'streetwear' | 'vintage' | 'formal';
-    seasonality?: string[];
-    primary_color?: string;
+    vibe?: string; // e.g., 'minimalist', 'streetwear'
+    seasons?: string[];
+    primary_color?: string; // HEX code
+    color?: string; // Human readable color name (e.g., 'red')
+    brand?: string | null;
+    size?: string | null;
+    tags?: string[]; // Array of descriptive strings
+    occasions?: string[];
   }>(),
 
+  embedding: Annotation<number[]>(),
   // Error tracking for self-correction loops
   errorCount: Annotation<number>(),
   lastError: Annotation<string | null>(),

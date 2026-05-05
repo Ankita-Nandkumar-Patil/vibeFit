@@ -1,47 +1,41 @@
+// src/lib/agents/ingestion/agent.ts
 import { StateGraph, END, START } from "@langchain/langgraph";
 import { IngestionState } from "./state";
 import { extractMetadata } from "./nodes/extract";
 import { validateResults } from "./nodes/validate";
 import { storeAndVectorize } from "./nodes/store";
+import { generateGarmentEmbedding } from "./tools/vectorizer";
 
-// Logic for Conditional Edge (Marathi: Ha "Nakaasha" aahe jo agent la rasta dakhvto)
 function decideNextStep(state: typeof IngestionState.State) {
-  // Jar status failed asel (Max retries jhale), tar thamba
-  if (state.status === "failed") {
-    return END;
-  }
-
-  // Jar validation node ne error dila asel, tar parat extraction kade jaa
-  if (state.lastError) {
-    console.log(`--- RETRYING: ${state.lastError}. Attempt: ${state.errorCount} ---`);
-    return "extract_metadata";
-  }
-
-  // Sagle OK asel tarach final sink kade jaa
-  return "store_and_vectorize";
+  if (state.status === "failed") return END;
+  if (state.lastError) return "extract_metadata";
+  
+  // Validation successful jhale ki 'vectorize' kade pathva (store kade nahi)[cite: 8]
+  return "vectorize"; 
 }
 
 const workflow = new StateGraph(IngestionState)
   .addNode("extract_metadata", extractMetadata)
   .addNode("validate_results", validateResults)
+  .addNode("vectorize", generateGarmentEmbedding) // 2. Node add kara
   .addNode("store_and_vectorize", storeAndVectorize)
 
-  // Flow chi survaat
   .addEdge(START, "extract_metadata")
-  
-  // Extraction nantar direct validation
   .addEdge("extract_metadata", "validate_results")
 
-  // Validation nantar logic based routing (Self-Correction Loop)[cite: 1, 2]
+  // 3. Conditional Edge Update kara
   .addConditionalEdges(
     "validate_results",
     decideNextStep,
     {
       "extract_metadata": "extract_metadata",
-      "store_and_vectorize": "store_and_vectorize",
+      "vectorize": "vectorize", // Validation nanatar Vectorize[cite: 8]
       [END]: END
     }
   )
+
+  // 4. Vectorization nanatar final Storage[cite: 8]
+  .addEdge("vectorize", "store_and_vectorize") 
   .addEdge("store_and_vectorize", END);
 
 export const ingestionAgent = workflow.compile();

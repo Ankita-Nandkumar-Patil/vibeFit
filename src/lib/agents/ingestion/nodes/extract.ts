@@ -14,16 +14,26 @@ export const extractMetadata = async (state: typeof IngestionState.State) => {
 
   const base64Image = await imageUrlToBase64(imageUrl);
 
-  const prompt = `Extract garment details from this image. 
-  Follow this strict JSON schema: 
+  const prompt = `Extract detailed garment metadata. Return ONLY a valid JSON object.
+  Fields to include:
+  - category: (tops, bottoms, outerwear, shoes, accessories)
+  - subcategory: (e.g., sweater, t-shirt, jeans, sneakers)
+  - fabric: (e.g., knit, cotton, leather)
+  - vibe: (e.g., minimalist, street-wear, formal)
+  - seasons: Array (spring, summer, fall, winter)
+  - primary_color: HEX code (e.g., #FF0000)
+  - color_name: String (e.g., red)
+  - brand: String or null
+  - size: String or null
+  - tags: Array of descriptive strings (e.g., "heart print", "long sleeve", "crew neck")
+  - occasions: Array (e.g., casual, festive, office)
+
+  JSON Format:
   {
-    "category": "tops | bottoms | outerwear | shoes | accessories",
-    "fabric": "string",
-    "vibe": "minimalist | luxe | streetwear | vintage | formal",
-    "seasonality": ["spring", "summer", "autumn", "winter"],
-    "primary_color": "hex_code"
-  }
-  Return ONLY the JSON object.`;
+    "category": "", "subcategory": "", "fabric": "", "vibe": "", 
+    "seasons": [], "primary_color": "", "color_name": "",
+    "brand": null, "size": null, "tags": [], "occasions": []
+  }`;
 
   const res = await visionModel.invoke([
     {
@@ -59,7 +69,11 @@ export const extractMetadata = async (state: typeof IngestionState.State) => {
     const metadata = JSON.parse(cleaned);
     
     return { 
-      metadata, 
+      metadata: {
+        ...metadata,
+        // FIX: Jar Gemini ne 'color_name' dila asel, tar to state chya 'color' field la dya[cite: 3, 9]
+        color: metadata.color_name || metadata.color 
+      },
       status: "validating" as const 
     };
   } catch (e) {

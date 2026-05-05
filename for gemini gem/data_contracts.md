@@ -6,7 +6,7 @@ The "Gemini Vision Engine" node must return a strict JSON object:
   "category": "tops | bottoms | outerwear | shoes | accessories",
   "fabric": "string",
   "vibe": "minimalist | luxe | streetwear | vintage | formal",
-  "seasonality": ["spring", "summer", "autumn", "winter"],
+  "seasons": ["spring", "summer", "autumn", "winter"],
   "primary_color": "hex_code"
 }
 
