@@ -1,5 +1,5 @@
 import { Annotation } from "@langchain/langgraph";
-
+import { OutfitRecommendation } from "@/features/style-engine/types";
 /**
  * The State represents the "Brain" of the VibeFit Ingestion Agent.
  * It tracks the garment metadata as it moves from raw pixels to 
@@ -34,4 +34,13 @@ export const IngestionState = Annotation.Root({
   
   // Status for the "Shadow Ingestion" real-time UI
   status: Annotation<'extracting' | 'validating' | 'vectorizing' | 'completed' | 'failed'>(),
+});
+
+
+export const RetrievalState = Annotation.Root({
+  vibe: Annotation<string>(),         // User input (e.g., "Bangalore tech event")
+  queryVector: Annotation<number[]>(), // The embedding
+  retrievedItems: Annotation<any[]>(), // Supabase results
+  recommendation: Annotation<OutfitRecommendation>(), // Final output
+  error: Annotation<string>(),
 });
