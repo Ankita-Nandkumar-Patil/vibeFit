@@ -1,6 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
 import { IngestionState } from "../state";
-import { generateGarmentEmbedding } from "../tools/vectorizer"; // Tool import kela
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_KEY!);
 

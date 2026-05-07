@@ -1,12 +1,31 @@
 import { ChatGoogleGenerativeAI } from "@langchain/google-genai";
 import { IngestionState } from "../state";
 import { imageUrlToBase64 } from "@/helpers/agentHelper";
+import { z } from "zod";
+
+// 1. Define the Schema (DB columns नुसार)
+const garmentMetadataSchema = z.object({
+  category: z.enum(['tops', 'bottoms', 'outerwear', 'shoes', 'accessories']),
+  subcategory: z.string().describe("e.g., sweater, jeans, sneakers"),
+  fabric: z.string().describe("e.g., silk, denim, cotton"),
+  vibe: z.string().describe("e.g., minimalist, bohemian, street-wear"),
+  seasons: z.array(z.string()).describe("e.g., ['summer', 'spring']"),
+  primary_color: z.string().describe("HEX code like #FFFFFF"),
+  color_name: z.string().describe("Human readable color name like 'Navy Blue'"),
+  brand: z.string().nullable(),
+  size: z.string().nullable(),
+  tags: z.array(z.string()),
+  occasions: z.array(z.string())
+});
 
 const visionModel = new ChatGoogleGenerativeAI({
-  model: "gemini-2.5-flash", // 2.5 is not stable yet, 2.0 is the current production standard
-  maxOutputTokens: 1024,      // Increased to prevent truncation
+  model: "gemini-2.5-flash", // FIX: Correct and stable model name
+  maxOutputTokens: 2048,
   apiKey: process.env.GOOGLE_GENAI_API_KEY,
 });
+
+// 2. Bind the schema for guaranteed JSON
+const structuredVisionModel = visionModel.withStructuredOutput(garmentMetadataSchema);
 
 export const extractMetadata = async (state: typeof IngestionState.State) => {
   const { imageUrl } = state;
@@ -14,75 +33,37 @@ export const extractMetadata = async (state: typeof IngestionState.State) => {
 
   const base64Image = await imageUrlToBase64(imageUrl);
 
-  const prompt = `Extract detailed garment metadata. Return ONLY a valid JSON object.
-  Fields to include:
-  - category: (tops, bottoms, outerwear, shoes, accessories)
-  - subcategory: (e.g., sweater, t-shirt, jeans, sneakers)
-  - fabric: (e.g., knit, cotton, leather)
-  - vibe: (e.g., minimalist, street-wear, formal)
-  - seasons: Array (spring, summer, fall, winter)
-  - primary_color: HEX code (e.g., #FF0000)
-  - color_name: String (e.g., red)
-  - brand: String or null
-  - size: String or null
-  - tags: Array of descriptive strings (e.g., "heart print", "long sleeve", "crew neck")
-  - occasions: Array (e.g., casual, festive, office)
-
-  JSON Format:
-  {
-    "category": "", "subcategory": "", "fabric": "", "vibe": "", 
-    "seasons": [], "primary_color": "", "color_name": "",
-    "brand": null, "size": null, "tags": [], "occasions": []
-  }`;
-
-  const res = await visionModel.invoke([
-    {
-      role: "user",
-      content: [
-        { type: "text", text: prompt },
-        {
-          type: "image_url",
-          image_url: { url: base64Image },
-        },
-      ],
-    },
-  ]);
-
-  const rawContent = res.content.toString();
-
-  console.log("#################  Extracting metadata ###########");
-  console.log(res.content);
-  
-  
-
-  /**
-   * NUCLEAR SANITIZATION Logic:
-   * String madhun pahila '{' ani shevti '}' shodhun tyatla content kadhto.
-   * He AI ne kitihi extra text kiva markdown dila tari fail hot nahi.
-   */
-  const jsonMatch = rawContent.match(/\{[\s\S]*\}/);
-  const cleaned = jsonMatch ? jsonMatch[0] : "";
+  const prompt = "Analyze this garment and extract professional fashion metadata. Provide accurate HEX codes for primary color.";
 
   try {
-    if (!cleaned) throw new Error("No JSON found in response");
-    
-    const metadata = JSON.parse(cleaned);
-    
+    const metadata = await structuredVisionModel.invoke([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          {
+            type: "image_url",
+            image_url: { url: base64Image },
+          },
+        ],
+      },
+    ]);
+
+    console.log("✅ Successfully extracted metadata:", metadata.subcategory);
+
     return { 
       metadata: {
         ...metadata,
-        // FIX: Jar Gemini ne 'color_name' dila asel, tar to state chya 'color' field la dya[cite: 3, 9]
-        color: metadata.color_name || metadata.color 
+        color: metadata.color_name // Mapping for DB consistency
       },
-      status: "validating" as const 
+      status: "extracted" as const
     };
-  } catch (e) {
-    console.error("Critical Sanitization Failure. Raw:", rawContent);
-    // Regression Prevention: Return a partial state to allow retries or manual intervention
+
+  } catch (error: any) {
+    console.error("❌ Extraction Failed:", error.message);
     return { 
-      lastError: "Invalid JSON structure from LLM", 
-      errorCount: state.errorCount + 1,
-      status: "failed" as const 
+      status: "failed" as const, 
+      lastError: "AI failed to analyze the image structure." 
     };
   }
 };
