@@ -11,6 +11,7 @@ export const IngestionState = Annotation.Root({
   
   // The path to the image in Supabase Storage
   imageUrl: Annotation<string>(),
+  compressedImage: Annotation<string>,
   
   // The extracted metadata (validated against data_contracts.md)
   metadata: Annotation<{
@@ -26,6 +27,7 @@ export const IngestionState = Annotation.Root({
     size?: string | null;
     tags?: string[]; // Array of descriptive strings
     occasions?: string[];
+    
   }>(),
 
   embedding: Annotation<number[]>(),

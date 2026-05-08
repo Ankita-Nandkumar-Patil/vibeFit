@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase'; 
 import { ingestionAgent } from '@/lib/agents/ingestion/graph'; 
 import { DEFAULT_GARMENT_VALUES } from '@/lib/constants';
+import sharp from 'sharp';
 
 export async function POST(request: NextRequest) {
   try {
@@ -57,16 +58,35 @@ export async function POST(request: NextRequest) {
 
     if (dbError) throw dbError;
 
+
+    // 4. PREPARE COMPRESSED IMAGE FOR AI
+    const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    
+    // Resize to 512px and compress quality to 80%
+    const compressedBuffer = await sharp(buffer)
+      .resize(512, 512, { fit: 'inside' })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+
+    const compressedBase64 = `data:image/jpeg;base64,${compressedBuffer.toString('base64')}`;
+
     /**
-     * 4. TRIGGER LANGGRAPH AGENT (Fire-and-forget)
-     * Main Thread Hygiene: Background madhe agent processing suru rahil.
+     * 5. TRIGGER LANGGRAPH AGENT (Fire-and-forget)
+     * Main Thread Hygiene:Agent processing will happen at background
      */
     ingestionAgent.invoke({
       garmentId: insertedItem.id,
       imageUrl: publicUrl,
+      compressedImage: compressedBase64,
       errorCount: 0,
       status: 'extracting',
       metadata: {}
+    }, {
+      metadata: { //langsmith trace metadata: for debugging
+        user_id: userId,
+        item_id: insertedItem.id,
+      }
     }).catch(err => {
       console.error("Agent Async Error:", err);
     });

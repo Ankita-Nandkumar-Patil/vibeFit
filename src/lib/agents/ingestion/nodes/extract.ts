@@ -20,7 +20,7 @@ const garmentMetadataSchema = z.object({
 });
 
 const visionModel = new ChatGoogleGenerativeAI({
-  model: "gemini-2.5-flash", // FIX: Correct and stable model name
+  model: "gemini-2.5-flash",
   maxOutputTokens: 2048,
   apiKey: process.env.GOOGLE_GENAI_API_KEY,
 });
@@ -29,11 +29,13 @@ const visionModel = new ChatGoogleGenerativeAI({
 const structuredVisionModel = visionModel.withStructuredOutput(garmentMetadataSchema);
 
 export const extractMetadata = async (state: typeof IngestionState.State) => {
-  const { imageUrl } = state;
+  const { imageUrl, compressedImage } = state;
   if (!imageUrl) throw new Error("No image URL provided to extractor");
 
-  const base64Image = await imageUrlToBase64(imageUrl);
-
+  // Use the pre-compressed image if available, fallback to URL download only if needed
+  const imageToProcess = state.compressedImage || await imageUrlToBase64(state.imageUrl);
+  
+  if (!imageToProcess) throw new Error("No image data provided to extractor");
   const prompt = "Analyze this garment and extract professional fashion metadata. Provide accurate HEX codes for primary color.Generate a concise, store-like product name (3-4 words max) that includes the color or key feature.";
 
   try {
@@ -44,7 +46,7 @@ export const extractMetadata = async (state: typeof IngestionState.State) => {
           { type: "text", text: prompt },
           {
             type: "image_url",
-            image_url: { url: base64Image },
+            image_url: { url: compressedImage },
           },
         ],
       },
