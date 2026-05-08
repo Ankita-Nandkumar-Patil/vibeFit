@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
       .insert([{  
         image_url: publicUrl,
         user_id: userId,
-        name: file.name || 'New Wardrobe Entry',
+        name:'Identifying Piece...',
         status: 'extracting',
         category: DEFAULT_GARMENT_VALUES.category,
         subcategory: DEFAULT_GARMENT_VALUES.subcategory,

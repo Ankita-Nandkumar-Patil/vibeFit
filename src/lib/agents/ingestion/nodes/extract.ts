@@ -5,6 +5,7 @@ import { z } from "zod";
 
 // 1. Define the Schema (DB columns नुसार)
 const garmentMetadataSchema = z.object({
+  name: z.string().describe("A short, professional product name like 'White Peplum Top' or 'Striped Cotton Shirt'"),
   category: z.enum(['tops', 'bottoms', 'outerwear', 'shoes', 'accessories']),
   subcategory: z.string().describe("e.g., sweater, jeans, sneakers"),
   fabric: z.string().describe("e.g., silk, denim, cotton"),
@@ -33,7 +34,7 @@ export const extractMetadata = async (state: typeof IngestionState.State) => {
 
   const base64Image = await imageUrlToBase64(imageUrl);
 
-  const prompt = "Analyze this garment and extract professional fashion metadata. Provide accurate HEX codes for primary color.";
+  const prompt = "Analyze this garment and extract professional fashion metadata. Provide accurate HEX codes for primary color.Generate a concise, store-like product name (3-4 words max) that includes the color or key feature.";
 
   try {
     const metadata = await structuredVisionModel.invoke([
@@ -54,6 +55,7 @@ export const extractMetadata = async (state: typeof IngestionState.State) => {
     return { 
       metadata: {
         ...metadata,
+        name: metadata.name,
         color: metadata.color_name // Mapping for DB consistency
       },
       status: "extracted" as const

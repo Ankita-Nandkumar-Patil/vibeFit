@@ -14,6 +14,7 @@ export const IngestionState = Annotation.Root({
   
   // The extracted metadata (validated against data_contracts.md)
   metadata: Annotation<{
+    name?: string,
     category?: 'tops' | 'bottoms' | 'outerwear' | 'shoes' | 'accessories';
     subcategory?: string; // e.g., 'sweater', 't-shirt'
     fabric?: string;

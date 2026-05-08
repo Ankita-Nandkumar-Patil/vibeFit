@@ -21,6 +21,7 @@ export const storeAndVectorize = async (state: typeof IngestionState.State) => {
     const { error } = await supabase
       .from("items")
       .update({
+        name: state.metadata.name,
         category: metadata.category,
         subcategory: metadata.subcategory,
         fabric: metadata.fabric,
