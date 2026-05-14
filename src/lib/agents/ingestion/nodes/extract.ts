@@ -19,7 +19,7 @@ const garmentMetadataSchema = z.object({
   occasions: z.array(z.string())
 });
 
-const visionModel = new ChatGoogleGenerativeAI({
+export const visionModel = new ChatGoogleGenerativeAI({
   model: "gemini-2.5-flash",
   maxOutputTokens: 2048,
   apiKey: process.env.GOOGLE_GENAI_API_KEY,

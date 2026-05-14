@@ -5,6 +5,7 @@ import { extractMetadata } from "./nodes/extract";
 import { validateResults } from "./nodes/validate";
 import { storeAndVectorize } from "./nodes/store";
 import { generateGarmentEmbedding } from "./tools/vectorizer";
+import { validateImageNode } from "./nodes/gatekeeper";
 
 function decideNextStep(state: typeof IngestionState.State) {
   if (state.status === "failed") return END;
@@ -15,12 +16,17 @@ function decideNextStep(state: typeof IngestionState.State) {
 }
 
 const workflow = new StateGraph(IngestionState)
+  .addNode("gatekeeper", validateImageNode)
   .addNode("extract_metadata", extractMetadata)
   .addNode("validate_results", validateResults)
   .addNode("vectorize", generateGarmentEmbedding) // 2. Node add kara
   .addNode("store_and_vectorize", storeAndVectorize)
 
-  .addEdge(START, "extract_metadata")
+  .addEdge(START, "gatekeeper")
+  .addConditionalEdges(
+    "gatekeeper",
+    (state) => (state.status === "failed" ? END : "extract_metadata") // 3. Kill if failed
+  )
   .addEdge("extract_metadata", "validate_results")
 
   // 3. Conditional Edge Update kara

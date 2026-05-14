@@ -3,46 +3,62 @@ import { createClient } from '@/lib/supabase';
 import { ingestionAgent } from '@/lib/agents/ingestion/graph'; 
 import { DEFAULT_GARMENT_VALUES } from '@/lib/constants';
 import sharp from 'sharp';
+import { checkIsWearable } from '@/lib/agents/ingestion/nodes/gatekeeper'; // 👈 Existing gatekeeper
 
 export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get('file') as File;
-    const userId = formData.get('userId') as string; // 👈 Frontend kadhun milalela userId
+    const userId = formData.get('userId') as string;
 
-    if (!file) {
-      return NextResponse.json({ error: 'No file provided' }, { status: 400 });
+    if (!file) return NextResponse.json({ error: 'No file provided' }, { status: 400 });
+    if (!userId) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+
+    // --- 1. PREPARE IMAGE DATA ---
+    const rawBuffer = Buffer.from(await file.arrayBuffer());
+    
+    // Create compressed version for AI and Agent
+    const compressedBuffer = await sharp(rawBuffer)
+      .resize(512, 512, { fit: 'inside' })
+      .jpeg({ quality: 80 })
+      .toBuffer();
+
+    const compressedBase64 = `data:image/jpeg;base64,${compressedBuffer.toString('base64')}`;
+
+    // --- 2. VIBE CHECK (GATEKEEPER) ---
+    // This is the "Hard Stop" - if it's pizza, code stops here
+    const isWearable = await checkIsWearable(compressedBase64);
+    
+    if (!isWearable) {
+      console.log("🛑 Blocked non-wearable item at the gate.");
+      return NextResponse.json({ 
+        error: "Vibe Check Failed: Only clothing, shoes, or accessories are allowed." 
+      }, { status: 400 });
     }
 
-    if (!userId) {
-      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
-    }
-
+    // --- 3. PROCEED TO SUPABASE (Only if wearable) ---
     const supabase = await createClient();
-
-    // 1. Upload to Storage
     const fileExt = file.name.split('.').pop();
     const fileName = `${crypto.randomUUID()}.${fileExt}`;
     
-    const { data: storageData, error: storageError } = await supabase.storage
+    // Upload original file
+    const { error: storageError } = await supabase.storage
       .from('wardrobe')
       .upload(fileName, file);
 
     if (storageError) throw storageError;
 
-    // 2. Get Public URL
     const { data: { publicUrl } } = supabase.storage
       .from('wardrobe')
       .getPublicUrl(fileName);
 
-    // 3. Initial Insert (Status: 'extracting')
-    // Note: 'publicUrl' vapara 'imageUrl' chya jagi
+    // Initial Insert with your specific metadata
     const { data: insertedItem, error: dbError } = await supabase
       .from('items')
       .insert([{  
         image_url: publicUrl,
         user_id: userId,
-        name:'Identifying Piece...',
+        name: 'Identifying Piece...',
         status: 'extracting',
         category: DEFAULT_GARMENT_VALUES.category,
         subcategory: DEFAULT_GARMENT_VALUES.subcategory,
@@ -58,23 +74,7 @@ export async function POST(request: NextRequest) {
 
     if (dbError) throw dbError;
 
-
-    // 4. PREPARE COMPRESSED IMAGE FOR AI
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    
-    // Resize to 512px and compress quality to 80%
-    const compressedBuffer = await sharp(buffer)
-      .resize(512, 512, { fit: 'inside' })
-      .jpeg({ quality: 80 })
-      .toBuffer();
-
-    const compressedBase64 = `data:image/jpeg;base64,${compressedBuffer.toString('base64')}`;
-
-    /**
-     * 5. TRIGGER LANGGRAPH AGENT (Fire-and-forget)
-     * Main Thread Hygiene:Agent processing will happen at background
-     */
+    // --- 4. TRIGGER AGENT ---
     ingestionAgent.invoke({
       garmentId: insertedItem.id,
       imageUrl: publicUrl,
@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
       status: 'extracting',
       metadata: {}
     }, {
-      metadata: { //langsmith trace metadata: for debugging
+      metadata: { 
         user_id: userId,
         item_id: insertedItem.id,
       }
@@ -91,20 +91,16 @@ export async function POST(request: NextRequest) {
       console.error("Agent Async Error:", err);
     });
 
-    // 5. Return immediately to the user
     return NextResponse.json({
       success: true,
       imageUrl: publicUrl,
-      data: {
-        item: insertedItem
-      }
+      data: { item: insertedItem }
     });
     
   } catch (error: any) {
     console.error('API error:', error);
     return NextResponse.json({ 
-      error: error.message || 'Internal Server Error',
-      details: error.code === '23514' ? 'Constraint check failed - check category values' : null 
+      error: error.message || 'Internal Server Error' 
     }, { status: 500 });
   }
 }
