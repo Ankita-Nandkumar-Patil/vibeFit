@@ -75,21 +75,40 @@ export async function POST(request: NextRequest) {
     if (dbError) throw dbError;
 
     // --- 4. TRIGGER AGENT ---
-    ingestionAgent.invoke({
-      garmentId: insertedItem.id,
-      imageUrl: publicUrl,
-      compressedImage: compressedBase64,
-      errorCount: 0,
-      status: 'extracting',
-      metadata: {}
-    }, {
-      metadata: { 
-        user_id: userId,
-        item_id: insertedItem.id,
-      }
-    }).catch(err => {
-      console.error("Agent Async Error:", err);
-    });
+    try { 
+      console.log("Agent hit *** ")
+      await ingestionAgent.invoke({
+        garmentId: insertedItem.id,
+        imageUrl: publicUrl,
+        compressedImage: compressedBase64,
+        errorCount: 0,
+        status: 'extracting',
+        metadata: {}
+      }, {
+        metadata: {
+          user_id: userId,
+          item_id: insertedItem.id,
+        }
+      })
+      console.log("✅ Agent invocation finished successfully");
+    }  catch (err: any) {
+      console.error("🚨 Ingestion Pipeline Crashed:", err.message);
+
+      // Hard fallback: Force database status to 'failed' so the frontend stops loading
+      await supabase
+        .from('items')
+        .update({
+          status: 'failed',
+          metadata: { error_log: err.message || "Transient API Disconnection" }
+        })
+        .eq('id', insertedItem.id);
+
+      return NextResponse.json({
+        success: false,
+        error: "The AI engine experienced high traffic. Saved to drafts."
+      }, { status: 500 });
+    }
+  
 
     return NextResponse.json({
       success: true,

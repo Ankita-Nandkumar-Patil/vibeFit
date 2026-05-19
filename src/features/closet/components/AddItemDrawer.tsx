@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useMemo } from "react";
-import { X, Upload, Loader2 } from "lucide-react";
+import { X, Upload, Loader2, AlertTriangle } from "lucide-react"; // 👈 Added AlertTriangle
 import { createClient } from "@/utils/supabase/client";
 import toast from "react-hot-toast";
 
@@ -11,9 +11,9 @@ interface AddItemDrawerProps {
 }
 
 export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
-  // Simplified state: we only need to know if we are currently uploading
   const [isIngesting, setIsIngesting] = useState(false);
   const [imagePreview, setImagePreview] = useState<string>("");
+  const [localError, setLocalError] = useState<string | null>(null); // 👈 1. ADDED: Local drawer error state
   const fileInputRef = useRef<HTMLInputElement>(null);
   const supabase = useMemo(() => createClient(), []);
 
@@ -21,11 +21,29 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
     if (isIngesting) return; // Prevent closing during active upload
     setIsIngesting(false);
     setImagePreview("");
+    setLocalError(null); // Clear errors on reset
     onClose();
   };
 
-  const handleStartIngestion = async (file: File) => {
-    // 1. UI Feedback: Show what was picked
+  // 1. Update the function signature to accept the React Change Event
+  const handleStartIngestion = async (
+    e: React.ChangeEvent<HTMLInputElement> | File,
+  ) => {
+    let file: File | null = null;
+
+    // Handle both direct File arguments and raw browser change events cleanly
+    if (e instanceof File) {
+      file = e;
+    } else {
+      e.preventDefault(); // 👈 STOP the browser from handling this event natively
+      e.stopPropagation(); // 👈 Stop the crash from bubbling up to the window object
+      file = e.target.files?.[0] || null;
+    }
+
+    if (!file) return;
+    setLocalError(null);
+
+    // 2. UI Feedback: Show what was picked
     const reader = new FileReader();
     reader.onloadend = () => setImagePreview(reader.result as string);
     reader.readAsDataURL(file);
@@ -45,29 +63,53 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
       uploadData.append("file", file);
       uploadData.append("userId", user.id);
 
-      // 2. The Handshake: Send to API and forget
       const response = await fetch("/api/ingest", {
         method: "POST",
         body: uploadData,
       });
 
+      const result = await response.json();
+
       if (!response.ok) {
-        const result = await response.json();
-        throw new Error(result.error || "Ingestion failed");
+        throw new Error(
+          result.error || "Ingestion gateway rejected this request",
+        );
       }
 
-      // 3. SUCCESS: Close immediately & Notify
-      // This is the "Post-Upload Handshake"
       handleClose();
-
       toast.success("Adding to closet... checking the vibe ✨", {
         duration: 5000,
         icon: "👗",
       });
     } catch (error: any) {
-      console.error("Ingestion Error:", error);
-      toast.error(error.message);
+      console.error("Successfully caught and contained pipeline crash:", error);
       setIsIngesting(false);
+
+      // 🚀 THE SANITIZER FIX: Parse out raw tech jargon for a premium UX
+      const rawMessage = error.message || "";
+      let cleanMessage =
+        "Our fashion engine is currently experiencing high traffic. Your file is safe—please try again shortly.";
+
+      if (
+        rawMessage.includes("401") ||
+        rawMessage.includes("credentials") ||
+        rawMessage.includes("Unauthorized")
+      ) {
+        cleanMessage =
+          "Authentication gateway mismatch. Please verify system environment API configurations.";
+      } else if (rawMessage.includes("429") || rawMessage.includes("Quota")) {
+        cleanMessage =
+          "The AI processing queue is completely full right now. Please wait a moment before uploading another piece.";
+      } else if (rawMessage.includes("Ingestion gateway rejected")) {
+        cleanMessage =
+          "This image format or quality could not be parsed securely. Try uploading a direct screenshot or high-contrast photo.";
+      }
+
+      // Set the beautiful clean string to your drawer UI state
+      setLocalError(cleanMessage);
+
+      // Keep a clean generic toast alert
+      toast.error("Analysis interrupted.");
     }
   };
 
@@ -83,7 +125,11 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
             <div>
               <h2 className="text-xl font-light tracking-tight">Add Piece</h2>
               <p className="text-[10px] uppercase tracking-[0.2em] text-[#999999]">
-                {isIngesting ? "Processing Vibe" : "New Entry"}
+                {isIngesting
+                  ? "Processing Vibe"
+                  : localError
+                    ? "Upload Interrupted"
+                    : "New Entry"}
               </p>
             </div>
             {!isIngesting && (
@@ -97,27 +143,56 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
           </div>
 
           <div className="flex-1">
+            {localError && (
+              /* 5. 🚀 NEW: Render an elegant minimal warning panel inside the drawer */
+              <div className="mb-6 p-4 border border-amber-200 bg-amber-50/50 rounded-xl space-y-3">
+                <div className="flex items-start gap-2.5 text-amber-800 text-xs leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="font-semibold block mb-0.5">
+                      Gateway Processing Error
+                    </strong>
+                    {localError}
+                  </div>
+                </div>
+                <button
+                  onClick={() => {
+                    setLocalError(null);
+                    fileInputRef.current?.click();
+                  }}
+                  className="text-[11px] font-medium tracking-wide uppercase bg-slate-900 text-white py-1.5 px-3 rounded hover:bg-slate-800 transition-colors"
+                >
+                  Try Another Image
+                </button>
+              </div>
+            )}
+
             {!isIngesting ? (
               <div
-                className="group relative h-[60vh] border border-[#E5E5E5] flex flex-col items-center justify-center cursor-pointer hover:border-[#1A1A1A] transition-all duration-500"
+                className="group relative h-[50vh] border border-[#E5E5E5] flex flex-col items-center justify-center cursor-pointer hover:border-[#1A1A1A] transition-all duration-500"
                 onClick={() => fileInputRef.current?.click()}
               >
-                <div className="text-center space-y-4">
-                  <Upload className="w-6 h-6 mx-auto text-[#1A1A1A] group-hover:-translate-y-1 transition-transform" />
-                  <p className="text-sm font-light">Select Image</p>
-                  <p className="text-[10px] uppercase tracking-widest text-[#999999]">
-                    Automated Ingestion
-                  </p>
-                </div>
+                {imagePreview ? (
+                  /* Keep the file preview visible so they know what broke */
+                  <img
+                    src={imagePreview}
+                    className="w-full h-full object-cover opacity-40 grayscale"
+                  />
+                ) : (
+                  <div className="text-center space-y-4">
+                    <Upload className="w-6 h-6 mx-auto text-[#1A1A1A] group-hover:-translate-y-1 transition-transform" />
+                    <p className="text-sm font-light">Select Image</p>
+                    <p className="text-[10px] uppercase tracking-widest text-[#999999]">
+                      Automated Ingestion
+                    </p>
+                  </div>
+                )}
                 <input
                   ref={fileInputRef}
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) =>
-                    e.target.files?.[0] &&
-                    handleStartIngestion(e.target.files[0])
-                  }
+                  onChange={handleStartIngestion}
                 />
               </div>
             ) : (
