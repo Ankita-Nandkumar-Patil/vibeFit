@@ -9,7 +9,7 @@ export const validateResults = async (state: typeof IngestionState.State) => {
   const isValidHex = /^#[0-9A-F]{6}$/i.test(metadata?.primary_color || "");
 
   if (isValidHex && isValidCategory) {
-    // FIX: Status 'vectorizing' kara jyamule to store node kade jail[cite: 8]
+    // FIX: Status 'vectorizing' kara jyamule to store node kade jail 
     return { 
       status: "vectorizing" as const, 
       lastError: null 

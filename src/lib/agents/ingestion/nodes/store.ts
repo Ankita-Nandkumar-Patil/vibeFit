@@ -11,13 +11,13 @@ export const storeAndVectorize = async (state: typeof IngestionState.State) => {
   }
 
   try {
-    // 1. Double check embedding existence[cite: 1, 8]
+    // 1. Double check embedding existence
     if (!embedding) {
         console.error("❌ Vectorizer node skipped? No embedding found.");
         throw new Error("Embedding not found in state");
     }
     
-    // 2. Supabase Update Call[cite: 4]
+    // 2. Supabase Update Call
     const { error } = await supabase
       .from("items")
       .update({
@@ -28,14 +28,14 @@ export const storeAndVectorize = async (state: typeof IngestionState.State) => {
         vibe: metadata.vibe,
         seasons: metadata.seasons,
         primary_color: metadata.primary_color,
-        // FIX: metadata log madhe 'color_name' aahe, mhanun fallback dila aahe[cite: 9, 10]
+        // FIX: metadata log madhe 'color_name' aahe, mhanun fallback dila aahe
         color: (metadata as any).color_name || metadata.color, 
         brand: metadata.brand,
         size: metadata.size,
         tags: metadata.tags, 
         occasions: metadata.occasions,
         embedding: embedding,
-        status: "completed" // DB madhe status 'completed' set hoil[cite: 4, 8]
+        status: "completed" // DB madhe status 'completed' set hoil
       })
       .eq("id", garmentId);
 
@@ -48,7 +48,7 @@ export const storeAndVectorize = async (state: typeof IngestionState.State) => {
     console.error("❌ Database Sink Failed:", err.message);
     
     // IMPORTANT: Database madhe 'failed' status update kara, 
-    // nahitar UI madhe nehami 'processing' ch disel[cite: 4, 8]
+    // nahitar UI madhe nehami 'processing' ch disel
     await supabase
       .from("items")
       .update({ status: "failed" })

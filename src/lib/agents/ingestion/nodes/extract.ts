@@ -3,7 +3,7 @@ import { IngestionState } from "../state";
 import { imageUrlToBase64 } from "@/helpers/agentHelper";
 import { z } from "zod";
 
-// 1. Define the Schema (DB columns नुसार)
+// 1. Define the Schema (as per DB columns)
 const garmentMetadataSchema = z.object({
   name: z.string().describe("A short, professional product name like 'White Peplum Top' or 'Striped Cotton Shirt'"),
   category: z.enum(['tops', 'bottoms', 'outerwear', 'shoes', 'accessories']),
@@ -36,7 +36,7 @@ export const extractMetadata = async (state: typeof IngestionState.State) => {
   const imageToProcess = state.compressedImage || await imageUrlToBase64(state.imageUrl);
   
   if (!imageToProcess) throw new Error("No image data provided to extractor");
-  const prompt = "Analyze this garment and extract professional fashion metadata. Provide accurate HEX codes for primary color.Generate a concise, store-like product name (3-4 words max) that includes the color or key feature.";
+  const prompt = "Analyze this garment and extract professional fashion metadata. Provide accurate HEX codes for primary color. Generate a concise, store-like product name (3-4 words max) that includes the color or key feature.";
 
   try {
     const metadata = await structuredVisionModel.invoke([

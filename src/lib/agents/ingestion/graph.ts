@@ -11,7 +11,7 @@ function decideNextStep(state: typeof IngestionState.State) {
   if (state.status === "failed") return END;
   if (state.lastError) return "extract_metadata";
   
-  // Validation successful jhale ki 'vectorize' kade pathva (store kade nahi)[cite: 8]
+  // Validation successful jhale ki 'vectorize' kade pathva (store kade nahi)
   return "vectorize"; 
 }
 
@@ -35,12 +35,12 @@ const workflow = new StateGraph(IngestionState)
     decideNextStep,
     {
       "extract_metadata": "extract_metadata",
-      "vectorize": "vectorize", // Validation nanatar Vectorize[cite: 8]
+      "vectorize": "vectorize", // Validation nanatar Vectorize
       [END]: END
     }
   )
 
-  // 4. Vectorization nanatar final Storage[cite: 8]
+  // 4. Vectorization nanatar final Storage
   .addEdge("vectorize", "store_and_vectorize") 
   .addEdge("store_and_vectorize", END);
 
