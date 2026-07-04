@@ -1,9 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase";
 import { ingestionAgent } from "@/lib/agents/ingestion/graph";
+import {
+  checkRateLimit,
+  corsHeaders,
+  getAllowedOrigin,
+  getClientIp,
+  rejectDisallowedOrigin,
+  requireServerEnv,
+} from "@/lib/api/protection";
 
 export async function POST(request: NextRequest) {
+  const origin = getAllowedOrigin(request);
+  const headers = corsHeaders(origin || null);
   try {
+    const originError = rejectDisallowedOrigin(request);
+    if (originError) return originError;
+    
+    const envError = requireServerEnv([
+      "OPENAI_API_KEY",
+      "GOOGLE_GENAI_API_KEY",
+      "SUPABASE_URL",
+      "SUPABASE_KEY",
+    ]);
+
+    if (envError) return envError;
+    
     const supabase = await createClient();
 
     const {
@@ -14,9 +36,31 @@ export async function POST(request: NextRequest) {
     if (authError || !user) {
       return NextResponse.json(
         { error: "Authentication required" },
-        { status: 401 }
+        { status: 401, headers }
       );
     }
+    const rateLimit = checkRateLimit({
+  key: `process:${user.id || getClientIp(request)}`,
+  limit: 3,
+  windowMs: 60_000,
+});
+
+if (!rateLimit.allowed) {
+  return NextResponse.json(
+    {
+      error: "Please wait a moment before processing another item.",
+    },
+    {
+      status: 429,
+      headers: {
+        ...headers,
+        "Retry-After": Math.ceil(
+          (rateLimit.resetAt - Date.now()) / 1000
+        ).toString(),
+      },
+    }
+  );
+}
 
     const {
       garmentId,
@@ -31,7 +75,7 @@ export async function POST(request: NextRequest) {
     if (!garmentId || !imageUrl || !compressedImage) {
       return NextResponse.json(
         { error: "Missing required fields" },
-        { status: 400 }
+        { status: 400, headers }
       );
     }
 
@@ -78,9 +122,11 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           error: err.message,
+          headers
         },
         {
           status: 500,
+          headers
         }
       );
     }
@@ -93,6 +139,7 @@ export async function POST(request: NextRequest) {
       },
       {
         status: 500,
+        headers
       }
     );
   }
