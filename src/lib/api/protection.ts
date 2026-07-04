@@ -152,3 +152,14 @@ export function isRateLimitError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   return message.includes("429") || /rate limit|quota/i.test(message);
 }
+
+
+/*
+| Resource            | Limit        |
+| ------------------- | ------------ |
+| Uploads             | 25 lifetime  |
+| Recommendations     | 100 lifetime |
+| Upload rate         | 3/min        |
+| Processing rate     | 3/min        |
+| Recommendation rate | 5/min        |
+*/

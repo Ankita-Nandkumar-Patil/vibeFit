@@ -14,6 +14,7 @@ import {
   sanitizeText,
   withTimeout,
 } from "@/lib/api/protection";
+import { SECURITY_LIMITS } from "@/lib/constants";
 
 /**
  * POST /api/recommend
@@ -58,10 +59,31 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const { data: usage } = await supabase
+      .from("user_usage")
+      .select("recommendation_count")
+      .eq("user_id", user.id)
+      .single();
+
+    const recommendationCount = usage?.recommendation_count ?? 0;
+
+    if (recommendationCount >= 100) {
+      return NextResponse.json(
+        {
+          error:
+            "You've reached the demo recommendation limit. If you'd like a longer evaluation or a walkthrough, feel free to contact me.",
+        },
+        {
+          status: 403,
+          headers,
+        }
+      );
+    }
+
     const rateLimit = checkRateLimit({
       key: `recommend:${user.id || getClientIp(request)}`,
-      limit: 8,
-      windowMs: 60_000,
+      limit: SECURITY_LIMITS.recommendation.requestsPerMinute,
+      windowMs: SECURITY_LIMITS.requestTimeoutMs,
     });
 
     if (!rateLimit.allowed) {
@@ -145,6 +167,17 @@ export async function POST(request: NextRequest) {
         itemCount: data.items?.length || 0,
       });
 
+      // Increment lifetime recommendation count
+      await supabase
+        .from("user_usage")
+        .upsert({
+          user_id: user.id,
+          recommendation_count: recommendationCount + 1,
+        });
+        // TODO(v2): Replace in-memory rate limiting with persistent usage tracking.
+        // Store upload/recommendation counts in Supabase to enforce lifetime quotas
+        // and prevent API abuse on public deployments.
+      
       return NextResponse.json(data, { headers });
     } catch (graphError: any) {
       console.error("[API] Recommendation engine failed:", graphError.message);
