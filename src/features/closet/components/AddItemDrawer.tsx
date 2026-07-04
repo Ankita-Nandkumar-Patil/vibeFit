@@ -76,10 +76,29 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
         );
       }
 
+      // Close immediately.
+      // Realtime INSERT will add the placeholder card.
       handleClose();
+
       toast.success("Adding to closet... checking the vibe ✨", {
         duration: 5000,
         icon: "👗",
+      });
+
+      // Fire AI processing in the background.
+      // Don't await this request.
+      fetch("/api/process-item", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          garmentId: result.data.item.id,
+          imageUrl: result.imageUrl,
+          compressedImage: result.compressedImage,
+        }),
+      }).catch((err) => {
+        console.error("Background processing failed:", err);
       });
     } catch (error: any) {
       console.error("Successfully caught and contained pipeline crash:", error);
@@ -212,6 +231,30 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
                 </div>
               </div>
             )}
+          </div>
+
+          {/* small tip to add only one item image */}
+          <div className="mt-6 rounded-2xl border border-amber-100 bg-amber-50/40 p-3">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
+                <span className="text-lg">💡</span>
+              </div>
+
+              <div>
+                <h5 className="text-sm font-semibold text-zinc-900">
+                  Best results
+                </h5>
+
+                <p className="mt-1 text-xs leading-5 text-zinc-600">
+                  Upload <span className="font-medium text-zinc-900">one garment</span> per
+                  image for the most accurate analysis.
+                </p>
+
+                <p className="mt-2 text-[11px] uppercase tracking-[0.18em] text-zinc-400">
+                  Shirt • Pants • Dress • Shoes
+                </p>
+              </div>
+            </div>
           </div>
 
           <div className="mt-auto pt-6 text-center">

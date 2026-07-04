@@ -174,66 +174,18 @@ export async function POST(request: NextRequest) {
 
     if (dbError) throw dbError;
 
-    try {
-      console.info("[API] Starting ingestion agent", {
-        userId: user.id,
-        itemId: insertedItem.id,
-      });
-
-      await withTimeout(
-        ingestionAgent.invoke(
-          {
-            garmentId: insertedItem.id,
-            imageUrl: publicUrl,
-            compressedImage: compressedBase64,
-            errorCount: 0,
-            status: "extracting",
-            metadata: {},
-          },
-          {
-            metadata: {
-              user_id: user.id,
-              item_id: insertedItem.id,
-            },
-          }
-        ),
-        45_000
-      );
-
-      console.info("[API] Ingestion agent completed", { itemId: insertedItem.id });
-    } catch (err: any) {
-      console.error("[API] Ingestion pipeline failed:", err.message);
-
-      await supabase
-        .from("items")
-        .update({
-          status: "failed",
-          metadata: { error_log: "AI processing failed" },
-        })
-        .eq("id", insertedItem.id);
-
-      const status = err.message === "Request timed out" ? 504 : isRateLimitError(err) ? 503 : 500;
-
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            status === 504
-              ? "The AI engine took too long to respond. Saved to drafts."
-              : "The AI engine is temporarily busy. Saved to drafts.",
-        },
-        { status, headers }
-      );
-    }
-
     return NextResponse.json(
       {
         success: true,
         imageUrl: publicUrl,
-        data: { item: insertedItem },
+        compressedImage: compressedBase64,
+        data: {
+          item: insertedItem,
+        },
       },
       { headers }
     );
+    
   } catch (error: any) {
     console.error("[API] Upload ingestion error:", error.message || error);
     return NextResponse.json(
