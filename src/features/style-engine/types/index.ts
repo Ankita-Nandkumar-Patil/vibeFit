@@ -10,6 +10,7 @@ export interface OutfitItem {
   category?: string;
   brand?: string;
   color?: string;
+  similarity?: number;
 }
 
 export interface DebugInfo {

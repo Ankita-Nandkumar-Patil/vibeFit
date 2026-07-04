@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Playfair_Display } from "next/font/google";
+import { Inter } from "next/font/google";
 import { Toaster } from 'react-hot-toast';
 import Layout from "@/components/layout/Layout";
 import "./globals.css";
@@ -9,14 +9,8 @@ const inter = Inter({
   subsets: ["latin"],
 });
 
-const playfair = Playfair_Display({
-  variable: "--font-playfair",
-  subsets: ["latin"],
-  display: "swap",
-});
-
 export const metadata: Metadata = {
-  title: "Almirah - Your AI Fashion Closet",
+  title: "VibeFit - Your AI Fashion Closet",
   description: "Premium AI-powered wardrobe management and styling assistant",
 };
 
@@ -28,7 +22,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${playfair.variable} h-full antialiased`}
+      className={`${inter.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
@@ -38,28 +32,28 @@ export default function RootLayout({
           toastOptions={{
             duration: 4000,
             style: {
-              background: '#1A1A1A',
+              background: '#0A0A0A',
               color: '#FFFFFF',
               fontSize: '14px',
               padding: '16px',
-              borderRadius: '4px',
+              borderRadius: '2px',
             },
             success: {
               style: {
-                background: '#1A1A1A',
+                background: '#0A0A0A',
               },
               iconTheme: {
-                primary: '#10B981',
-                secondary: '#FFFFFF',
+                primary: '#FFFFFF',
+                secondary: '#0A0A0A',
               },
             },
             error: {
               style: {
-                background: '#DC2626',
+                background: '#0A0A0A',
               },
               iconTheme: {
-                primary: '#FFFFFF',
-                secondary: '#DC2626',
+                primary: '#FF4B4B',
+                secondary: '#FFFFFF',
               },
             },
           }}

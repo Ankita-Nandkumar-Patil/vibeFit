@@ -47,3 +47,10 @@ public/docs/backend-deep-dive.md
 public/docs/features-implemented.md
 public/docs/technical-architecture.md
 appContext.md
+
+aider_env/
+.aider*
+
+ai_env/
+ai_env/Lib
+.ai*

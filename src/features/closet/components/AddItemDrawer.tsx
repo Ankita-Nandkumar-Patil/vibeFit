@@ -1,676 +1,283 @@
-'use client';
+"use client";
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { X, Upload, Sparkles, Check } from 'lucide-react';
-import { createClient } from '@/utils/supabase/client';
-import toast from 'react-hot-toast';
-import type { Database } from '@/types/database.types';
-
-type NewItem = Omit<Database['public']['Tables']['items']['Insert'], 'id' | 'user_id' | 'created_at' | 'updated_at'>;
+import React, { useState, useRef, useMemo } from "react";
+import { X, Upload, Loader2, AlertTriangle } from "lucide-react"; // 👈 Added AlertTriangle
+import { createClient } from "@/utils/supabase/client";
+import toast from "react-hot-toast";
 
 interface AddItemDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave?: (item: NewItem) => void;
 }
 
-type Step = 'upload' | 'details' | 'analyzing' | 'review';
-
-export default function AddItemDrawer({ isOpen, onClose, onSave }: AddItemDrawerProps) {
-  console.log('🔵 AddItemDrawer Component Rendered', { isOpen });
-  
-  const [currentStep, setCurrentStep] = useState<Step>('upload');
-  const [imageFile, setImageFile] = useState<File | null>(null);
-  const [imagePreview, setImagePreview] = useState<string>('');
-  const [uploadedImageUrl, setUploadedImageUrl] = useState<string>('');
+export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
+  const [isIngesting, setIsIngesting] = useState(false);
+  const [imagePreview, setImagePreview] = useState<string>("");
+  const [localError, setLocalError] = useState<string | null>(null); // 👈 1. ADDED: Local drawer error state
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  
-  // Initialize Supabase client once using useMemo to avoid recreation on every render
-  const supabase = useMemo(() => {
-    return createClient(); // Returns properly typed client with Database schema
-  }, []);
-  
-  // Debug: Check if Supabase client is initialized
-  useEffect(() => {
-    console.log('🟢 Supabase Client Check:', {
-      client: !!supabase,
-      url: process.env.NEXT_PUBLIC_SUPABASE_URL ? 'SET' : 'NOT SET',
-      anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? 'SET' : 'NOT SET',
-      fullUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
-      timestamp: new Date().toISOString()
-    });
-    
-    // Test Supabase connection
-    const testConnection = async () => {
-      try {
-        console.log('🔍 Testing Supabase connection...');
-        const { data, error } = await supabase.from('items').select('count').limit(1);
-        if (error) {
-          console.error('❌ Supabase connection test failed:', error);
-        } else {
-          console.log('✅ Supabase connection successful');
-        }
-      } catch (err) {
-        console.error('❌ Supabase connection test error:', err);
-      }
-    };
-    
-    if (isOpen) {
-      testConnection();
-    }
-  }, [isOpen]); // Removed supabase from deps as it's memoized and won't change
-
-  // Cleanup polling interval on unmount or when drawer closes
-  useEffect(() => {
-    return () => {
-      if (pollIntervalRef.current) {
-        console.log('🧹 Cleaning up polling interval');
-        clearInterval(pollIntervalRef.current);
-        pollIntervalRef.current = null;
-      }
-    };
-  }, []);
-
-  // Handle ESC key to close drawer
-  useEffect(() => {
-    const handleEscKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        console.log('⌨️ ESC key pressed, closing drawer');
-        handleClose();
-      }
-    };
-
-    if (isOpen) {
-      document.addEventListener('keydown', handleEscKey);
-      return () => {
-        document.removeEventListener('keydown', handleEscKey);
-      };
-    }
-  }, [isOpen]);
-  
-  const [formData, setFormData] = useState<NewItem>({
-    name: '',
-    category: 'tops',
-    subcategory: null,
-    color: null,
-    brand: null,
-    size: null,
-    image_url: null,
-    tags: [],
-    occasions: [],
-    seasons: [],
-    metadata: {}
-  });
-
-  const [aiAnalysis, setAiAnalysis] = useState({
-    suggestedTags: [] as string[],
-    suggestedOccasions: [] as string[],
-    colorDetected: '',
-    styleNotes: ''
-  });
-
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    console.log('📸 handleImageUpload triggered');
-    console.log('📸 Event:', e);
-    console.log('📸 Files:', e.target.files);
-    
-    const file = e.target.files?.[0];
-    console.log('📸 Selected file:', {
-      name: file?.name,
-      size: file?.size,
-      type: file?.type,
-      exists: !!file
-    });
-    
-    if (file) {
-      console.log('📸 Processing file...');
-      await processImageFile(file);
-    } else {
-      console.log('⚠️ No file selected');
-    }
-  };
-
-  const handleDrop = async (e: React.DragEvent) => {
-    console.log('🎯 handleDrop triggered');
-    e.preventDefault();
-    
-    const file = e.dataTransfer.files[0];
-    console.log('🎯 Dropped file:', {
-      name: file?.name,
-      size: file?.size,
-      type: file?.type,
-      exists: !!file
-    });
-    
-    if (file && file.type.startsWith('image/')) {
-      console.log('🎯 Processing dropped image...');
-      await processImageFile(file);
-    } else {
-      console.log('⚠️ Invalid file type or no file');
-    }
-  };
-
-  const processImageFile = async (file: File) => {
-    console.log('🔄 processImageFile START', {
-      fileName: file.name,
-      fileSize: file.size,
-      fileType: file.type,
-      timestamp: new Date().toISOString()
-    });
-    
-    try {
-      setImageFile(file);
-      console.log('✅ File state updated');
-      
-      // Show preview immediately
-      console.log('🖼️ Creating preview...');
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        console.log('🖼️ Preview created');
-        setImagePreview(reader.result as string);
-      };
-      reader.onerror = (error) => {
-        console.error('❌ FileReader error:', error);
-      };
-      reader.readAsDataURL(file);
-
-      // Store the file for later upload via API
-      setImageFile(file);
-      console.log('✅ File stored, moving to details step');
-      toast.success('Image uploaded successfully!');
-      setCurrentStep('details');
-      
-    } catch (error) {
-      console.error('❌ processImageFile ERROR:', {
-        error,
-        message: (error as any)?.message,
-        stack: (error as any)?.stack,
-        timestamp: new Date().toISOString()
-      });
-      toast.error(`Upload failed: ${(error as any)?.message || 'Unknown error'}`);
-    }
-    
-    console.log('🔄 processImageFile END');
-  };
-
-  const handleAnalyze = async () => {
-    console.log('🤖 handleAnalyze START', {
-      formData,
-      imageFile,
-      timestamp: new Date().toISOString()
-    });
-    
-    // Check required fields
-    if (!imageFile) {
-      console.error('❌ No image file');
-      toast.error('Please upload an image first');
-      return;
-    }
-    
-    if (!formData.name) {
-      console.error('❌ No item name');
-      toast.error('Please enter an item name');
-      return;
-    }
-    
-    setCurrentStep('analyzing');
-    
-    try {
-      // Create FormData for the API request
-      const uploadData = new FormData();
-      uploadData.append('file', imageFile);
-      uploadData.append('userId', '0a1c549e-e13a-492d-9297-238d7656242a'); // Hardcoded for now
-      uploadData.append('itemData', JSON.stringify({
-        name: formData.name,
-        category: formData.category,
-        subcategory: formData.subcategory,
-        brand: formData.brand,
-        size: formData.size,
-        color: formData.color,
-        tags: formData.tags,
-        occasions: formData.occasions,
-        seasons: formData.seasons,
-        metadata: formData.metadata
-      }));
-      
-      console.log('📤 Calling /api/ingest...');
-      const loadingToast = toast.loading('Analyzing your clothing item...');
-      
-      const response = await fetch('/api/ingest', {
-        method: 'POST',
-        body: uploadData
-      });
-      
-      toast.dismiss(loadingToast);
-      
-      const result = await response.json();
-      console.log('📥 API Response:', { status: response.status, result });
-      
-      if (response.status === 422) {
-        // Non-clothing item detected
-        toast.error('VibeFit only accepts clothing. Try a different photo!');
-        setCurrentStep('upload');
-        setImageFile(null);
-        setImagePreview('');
-        return;
-      } else if (response.status === 500) {
-        // AI analysis error
-        toast.error('AI Analysis failed. Our robots are confused—please try again.');
-        setCurrentStep('details');
-        return;
-      } else if (!response.ok) {
-        // Other errors
-        toast.error(result.error || 'Something went wrong. Please try again.');
-        setCurrentStep('details');
-        return;
-      }
-      
-      // Success
-      console.log('✅ Item processed successfully:', result.data);
-      toast.success('AI analysis complete!');
-      
-      // Update the uploaded image URL
-      setUploadedImageUrl(result.data.imageUrl);
-      
-      // Set AI analysis results (you can expand this based on actual response)
-      setAiAnalysis({
-        suggestedTags: result.data.item?.tags || ['minimalist', 'casual', 'versatile'],
-        suggestedOccasions: result.data.item?.occasions || ['work', 'brunch', 'date night'],
-        colorDetected: result.data.item?.color || '#2C3E50',
-        styleNotes: result.data.item?.metadata?.styleNotes || 'Perfect for smart-casual occasions.'
-      });
-      
-      setFormData(prev => ({
-        ...prev,
-        color: result.data.item?.color || null,
-        tags: result.data.item?.tags || [],
-        occasions: result.data.item?.occasions || [],
-        image_url: result.data.imageUrl
-      }));
-      
-      setCurrentStep('review');
-      
-      // Start polling for AI enrichment if needed
-      if (result.data.item?.id) {
-        pollForAIEnrichment(result.data.item.id);
-      }
-      
-    } catch (error) {
-      console.error('❌ handleAnalyze ERROR:', {
-        error,
-        message: (error as any)?.message,
-        stack: (error as any)?.stack,
-        timestamp: new Date().toISOString()
-      });
-      toast.error('AI Analysis failed. Our robots are confused—please try again.');
-      setCurrentStep('details');
-    }
-    
-    console.log('🤖 handleAnalyze END');
-  };
-
-  const pollForAIEnrichment = async (itemId: string) => {
-    console.log('🔄 Starting AI enrichment polling for item:', itemId);
-    let pollAttempts = 0;
-    const maxAttempts = 10;
-    
-    if (pollIntervalRef.current) {
-      clearInterval(pollIntervalRef.current);
-    }
-    
-    pollIntervalRef.current = setInterval(async () => {
-      pollAttempts++;
-      
-      if (!supabase) {
-        console.log('⏭️ Skipping poll - no Supabase client');
-        if (pollIntervalRef.current) {
-          clearInterval(pollIntervalRef.current);
-          pollIntervalRef.current = null;
-        }
-        return;
-      }
-      
-      const { data: updatedItem, error } = await (supabase as any)
-        .from('items')
-        .select('*')
-        .eq('id', itemId)
-        .single();
-      
-      if (error) {
-        console.error('❌ Polling error:', error);
-        if (pollIntervalRef.current) {
-          clearInterval(pollIntervalRef.current);
-          pollIntervalRef.current = null;
-        }
-        return;
-      }
-      
-      // Check if AI has enriched the data
-      if (updatedItem?.embedding || pollAttempts >= maxAttempts) {
-        console.log('✅ AI enrichment complete or timeout');
-        if (pollIntervalRef.current) {
-          clearInterval(pollIntervalRef.current);
-          pollIntervalRef.current = null;
-        }
-        
-        // Update with enriched data if available
-        if (updatedItem?.tags?.length > 0) {
-          setAiAnalysis(prev => ({
-            ...prev,
-            suggestedTags: updatedItem.tags || prev.suggestedTags,
-            suggestedOccasions: updatedItem.occasions || prev.suggestedOccasions,
-            colorDetected: updatedItem.color || prev.colorDetected
-          }));
-        }
-      }
-    }, 2000);
-  };
-
-  const handleSave = () => {
-    console.log('💾 handleSave triggered', formData);
-    onSave?.(formData);
-    toast.success('Item added to your wardrobe!');
-    handleClose();
-  };
+  const supabase = useMemo(() => createClient(), []);
 
   const handleClose = () => {
-    console.log('🚪 handleClose triggered');
-    
-    // Clean up any running polling interval
-    if (pollIntervalRef.current) {
-      console.log('🧹 Cleaning up polling interval on close');
-      clearInterval(pollIntervalRef.current);
-      pollIntervalRef.current = null;
-    }
-    
-    setCurrentStep('upload');
-    setImageFile(null);
-    setImagePreview('');
-    setUploadedImageUrl('');
-    setFormData({
-      name: '',
-      category: 'tops',
-      subcategory: null,
-      color: null,
-      brand: null,
-      size: null,
-      image_url: null,
-      tags: [],
-      occasions: [],
-      seasons: [],
-      metadata: {}
-    });
+    if (isIngesting) return; // Prevent closing during active upload
+    setIsIngesting(false);
+    setImagePreview("");
+    setLocalError(null); // Clear errors on reset
     onClose();
   };
 
-  // Debug: Log when input ref changes
-  useEffect(() => {
-    console.log('📎 File input ref:', {
-      exists: !!fileInputRef.current,
-      element: fileInputRef.current,
-      isConnected: fileInputRef.current?.isConnected
-    });
-  }, [currentStep]);
+  // 1. Update the function signature to accept the React Change Event
+  const handleStartIngestion = async (
+    e: React.ChangeEvent<HTMLInputElement> | File,
+  ) => {
+    let file: File | null = null;
+
+    // Handle both direct File arguments and raw browser change events cleanly
+    if (e instanceof File) {
+      file = e;
+    } else {
+      e.preventDefault(); // 👈 STOP the browser from handling this event natively
+      e.stopPropagation(); // 👈 Stop the crash from bubbling up to the window object
+      file = e.target.files?.[0] || null;
+    }
+
+    if (!file) return;
+    setLocalError(null);
+
+    // 2. UI Feedback: Show what was picked
+    const reader = new FileReader();
+    reader.onloadend = () => setImagePreview(reader.result as string);
+    reader.readAsDataURL(file);
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      toast.error("Please sign in to add items");
+      return;
+    }
+
+    setIsIngesting(true);
+
+    try {
+      const uploadData = new FormData();
+      uploadData.append("file", file);
+      uploadData.append("userId", user.id);
+
+      const response = await fetch("/api/ingest", {
+        method: "POST",
+        body: uploadData,
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Ingestion gateway rejected this request",
+        );
+      }
+
+      // Close immediately.
+      // Realtime INSERT will add the placeholder card.
+      handleClose();
+
+      toast.success("Adding to closet... checking the vibe ✨", {
+        duration: 5000,
+        icon: "👗",
+      });
+
+      // Fire AI processing in the background.
+      // Don't await this request.
+      fetch("/api/process-item", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          garmentId: result.data.item.id,
+          imageUrl: result.imageUrl,
+          compressedImage: result.compressedImage,
+        }),
+      }).catch((err) => {
+        console.error("Background processing failed:", err);
+      });
+    } catch (error: any) {
+      console.error("Successfully caught and contained pipeline crash:", error);
+      setIsIngesting(false);
+
+      // 🚀 THE SANITIZER FIX: Parse out raw tech jargon for a premium UX
+      const rawMessage = error.message || "";
+      let cleanMessage =
+        "Our fashion engine is currently experiencing high traffic. Your file is safe—please try again shortly.";
+
+      if (
+        rawMessage.includes("401") ||
+        rawMessage.includes("credentials") ||
+        rawMessage.includes("Unauthorized")
+      ) {
+        cleanMessage =
+          "Authentication gateway mismatch. Please verify system environment API configurations.";
+      } else if (rawMessage.includes("429") || rawMessage.includes("Quota")) {
+        cleanMessage =
+          "The AI processing queue is completely full right now. Please wait a moment before uploading another piece.";
+      } else if (rawMessage.includes("Ingestion gateway rejected")) {
+        cleanMessage =
+          "This image format or quality could not be parsed securely. Try uploading a direct screenshot or high-contrast photo.";
+      }
+
+      // Set the beautiful clean string to your drawer UI state
+      setLocalError(cleanMessage);
+
+      // Keep a clean generic toast alert
+      toast.error("Analysis interrupted.");
+    }
+  };
 
   if (!isOpen) return null;
 
   return (
     <>
-      {/* Overlay with click-away functionality */}
-      <div 
-        className="drawer-overlay cursor-pointer" 
-        onClick={handleClose} 
-        aria-label="Close drawer"
-      />
-
-      {/* Drawer */}
-      <div className="drawer-content slide-in-right">
-        <div className="h-full flex flex-col">
+      <div className="drawer-overlay" onClick={handleClose} />
+      <div className="drawer-content slide-in-right bg-white max-w-md w-full">
+        <div className="h-full flex flex-col p-6">
           {/* Header */}
-          <div className="flex items-center justify-between p-6 border-b border-[#E5E5E5]">
-            <h2 className="text-xl">Add to Wardrobe</h2>
-            <button
-              onClick={handleClose}
-              className="p-2 hover:bg-[#F9F9F9] hover:text-red-500 rounded-full transition-all duration-200 group"
-              aria-label="Close drawer"
-            >
-              <X className="w-5 h-5 group-hover:scale-110 transition-transform" />
-            </button>
+          <div className="flex items-center justify-between mb-12">
+            <div>
+              <h2 className="text-xl font-light tracking-tight">Add Piece</h2>
+              <p className="text-[10px] uppercase tracking-[0.2em] text-[#999999]">
+                {isIngesting
+                  ? "Processing Vibe"
+                  : localError
+                    ? "Upload Interrupted"
+                    : "New Entry"}
+              </p>
+            </div>
+            {!isIngesting && (
+              <button
+                onClick={handleClose}
+                className="p-2 hover:bg-[#F9F9F9] rounded-full transition-all"
+              >
+                <X className="w-5 h-5 text-[#666666]" />
+              </button>
+            )}
           </div>
 
-          {/* Content */}
-          <div className="flex-1 overflow-y-auto p-6">
-            {currentStep === 'upload' && (
-              <div className="h-full flex flex-col justify-center">
-                <div
-                  onDrop={handleDrop}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    console.log('🎯 Drag over');
-                  }}
-                  className="border-2 border-dashed border-[#E5E5E5] rounded-sm p-12 text-center hover:border-[#999999] transition-colors cursor-pointer"
+          <div className="flex-1">
+            {localError && (
+              /* 5. 🚀 NEW: Render an elegant minimal warning panel inside the drawer */
+              <div className="mb-6 p-4 border border-amber-200 bg-amber-50/50 rounded-xl space-y-3">
+                <div className="flex items-start gap-2.5 text-amber-800 text-xs leading-relaxed">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="font-semibold block mb-0.5">
+                      Gateway Processing Error
+                    </strong>
+                    {localError}
+                  </div>
+                </div>
+                <button
                   onClick={() => {
-                    console.log('🖱️ Upload area clicked');
-                    console.log('🖱️ Input ref:', fileInputRef.current);
+                    setLocalError(null);
                     fileInputRef.current?.click();
                   }}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      fileInputRef.current?.click();
-                    }
-                  }}
-                  aria-label="Click to upload image"
+                  className="text-[11px] font-medium tracking-wide uppercase bg-slate-900 text-white py-1.5 px-3 rounded hover:bg-slate-800 transition-colors"
                 >
-                  <Upload className="w-12 h-12 mx-auto mb-4 text-[#999999]" aria-hidden="true" />
-                  <h3 className="mb-2">Upload Image</h3>
-                  <p className="text-sm text-[#666666]">
-                    Drag and drop or click to browse
+                  Try Another Image
+                </button>
+              </div>
+            )}
+
+            {!isIngesting ? (
+              <div
+                className="group relative h-[50vh] border border-[#E5E5E5] flex flex-col items-center justify-center cursor-pointer hover:border-[#1A1A1A] transition-all duration-500"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                {imagePreview ? (
+                  /* Keep the file preview visible so they know what broke */
+                  <img
+                    src={imagePreview}
+                    className="w-full h-full object-cover opacity-40 grayscale"
+                  />
+                ) : (
+                  <div className="text-center space-y-4">
+                    <Upload className="w-6 h-6 mx-auto text-[#1A1A1A] group-hover:-translate-y-1 transition-transform" />
+                    <p className="text-sm font-light">Select Image</p>
+                    <p className="text-[10px] uppercase tracking-widest text-[#999999]">
+                      Automated Ingestion
+                    </p>
+                  </div>
+                )}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleStartIngestion}
+                />
+              </div>
+            ) : (
+              <div className="space-y-8">
+                <div className="relative aspect-[3/4] bg-[#F9F9F9] overflow-hidden">
+                  <img
+                    src={imagePreview}
+                    className="w-full h-full object-cover grayscale opacity-50"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#1A1A1A]/10 to-transparent h-20 w-full animate-scan" />
+                </div>
+                <div className="flex items-center justify-center gap-3">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#1A1A1A]" />
+                  <p className="text-xs uppercase tracking-widest text-[#1A1A1A]">
+                    Uploading...
                   </p>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) => {
-                      console.log('📁 File input onChange triggered');
-                      handleImageUpload(e);
-                    }}
-                    className="hidden"
-                  />
                 </div>
-              </div>
-            )}
-
-            {currentStep === 'details' && (
-              <div className="space-y-6">
-                {imagePreview && (
-                  <div className="aspect-[3/4] max-w-xs mx-auto rounded-sm overflow-hidden bg-[#F9F9F9]">
-                    <img src={imagePreview} alt="Upload preview" className="w-full h-full object-cover" />
-                  </div>
-                )}
-
-                <div>
-                  <label className="text-xs uppercase tracking-wider text-[#666666] block mb-2">
-                    Item Name
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.name}
-                    onChange={(e) => {
-                      console.log('📝 Name changed:', e.target.value);
-                      setFormData(prev => ({ ...prev, name: e.target.value }));
-                    }}
-                    className="w-full px-0 py-2 border-0 border-b border-[#E5E5E5] focus:border-[#1A1A1A] focus:outline-none transition-colors"
-                    placeholder="e.g., Black Silk Blouse"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs uppercase tracking-wider text-[#666666] block mb-2">
-                    Category
-                  </label>
-                  <select
-                    value={formData.category}
-                    onChange={(e) => setFormData(prev => ({ ...prev, category: e.target.value as any }))}
-                    className="w-full px-0 py-2 border-0 border-b border-[#E5E5E5] focus:border-[#1A1A1A] focus:outline-none transition-colors bg-transparent"
-                  >
-                    <option value="tops">Tops</option>
-                    <option value="bottoms">Bottoms</option>
-                    <option value="dresses">Dresses</option>
-                    <option value="outerwear">Outerwear</option>
-                    <option value="shoes">Shoes</option>
-                    <option value="accessories">Accessories</option>
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs uppercase tracking-wider text-[#666666] block mb-2">
-                      Brand
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.brand || ''}
-                      onChange={(e) => setFormData(prev => ({ ...prev, brand: e.target.value }))}
-                      className="w-full px-0 py-2 border-0 border-b border-[#E5E5E5] focus:border-[#1A1A1A] focus:outline-none transition-colors"
-                      placeholder="Optional"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs uppercase tracking-wider text-[#666666] block mb-2">
-                      Size
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.size || ''}
-                      onChange={(e) => setFormData(prev => ({ ...prev, size: e.target.value }))}
-                      className="w-full px-0 py-2 border-0 border-b border-[#E5E5E5] focus:border-[#1A1A1A] focus:outline-none transition-colors"
-                      placeholder="Optional"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  onClick={async () => {
-                    console.log('🤖 Analyze button clicked');
-                    console.log('🤖 Button state:', {
-                      hasName: !!formData.name,
-                      hasImageUrl: !!uploadedImageUrl,
-                      formData,
-                      uploadedImageUrl
-                    });
-                    try {
-                      await handleAnalyze();
-                    } catch (error) {
-                      console.error('❌ Button click error:', error);
-                      toast.error('An error occurred. Check console for details.');
-                    }
-                  }}
-                  disabled={!formData.name}
-                  className="w-full btn-primary flex items-center justify-center gap-2"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  Analyze with AI
-                </button>
-              </div>
-            )}
-
-            {currentStep === 'analyzing' && (
-              <div className="h-full flex flex-col items-center justify-center text-center">
-                <div className="relative mb-8">
-                  <div className="loading-spinner w-12 h-12" />
-                  <Sparkles className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 text-[#1A1A1A]" />
-                </div>
-                <h3 className="mb-2">Syncing with AI...</h3>
-                <p className="text-sm text-[#666666]">
-                  Analyzing style, colors, and outfit potential
-                </p>
-              </div>
-            )}
-
-            {currentStep === 'review' && (
-              <div className="space-y-6">
-                {imagePreview && (
-                  <div className="aspect-[3/4] max-w-xs mx-auto rounded-sm overflow-hidden bg-[#F9F9F9]">
-                    <img src={imagePreview} alt="Upload preview" className="w-full h-full object-cover" />
-                  </div>
-                )}
-
-                <div className="p-4 bg-[#F9F9F9] rounded-sm">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Sparkles className="w-4 h-4 text-[#666666]" />
-                    <h3>AI Analysis</h3>
-                  </div>
-                  <p className="text-sm text-[#666666] mb-4">{aiAnalysis.styleNotes}</p>
-                  
-                  <div className="space-y-3">
-                    <div>
-                      <span className="text-xs uppercase tracking-wider text-[#999999]">Suggested Tags</span>
-                      <div className="flex flex-wrap gap-2 mt-1">
-                        {aiAnalysis.suggestedTags.map((tag, i) => (
-                          <span key={i} className="metadata-badge">{tag}</span>
-                        ))}
-                      </div>
-                    </div>
-                    
-                    <div>
-                      <span className="text-xs uppercase tracking-wider text-[#999999]">Best For</span>
-                      <div className="flex flex-wrap gap-2 mt-1">
-                        {aiAnalysis.suggestedOccasions.map((occasion, i) => (
-                          <span key={i} className="metadata-badge">{occasion}</span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleSave}
-                  className="w-full btn-primary flex items-center justify-center gap-2"
-                >
-                  <Check className="w-4 h-4" />
-                  Add to Wardrobe
-                </button>
               </div>
             )}
           </div>
 
-          {/* Step Indicator */}
-          <div className="p-4 sm:p-6 border-t border-[#E5E5E5]" role="navigation" aria-label="Progress steps">
-            <div className="flex items-center justify-between">
-              {['upload', 'details', 'analyzing', 'review'].map((step, index) => (
-                <div
-                  key={step}
-                  className={`flex items-center ${
-                    index < 3 ? 'flex-1' : ''
-                  }`}
-                >
-                  <div
-                    className={`w-3 h-3 sm:w-2 sm:h-2 rounded-full transition-colors ${
-                      currentStep === step || 
-                      ['upload', 'details', 'analyzing', 'review'].indexOf(currentStep) > index
-                        ? 'bg-[#1A1A1A]'
-                        : 'bg-[#E5E5E5]'
-                    }`}
-                  />
-                  {index < 3 && (
-                    <div
-                      className={`flex-1 h-px mx-2 transition-colors ${
-                        ['upload', 'details', 'analyzing', 'review'].indexOf(currentStep) > index
-                          ? 'bg-[#1A1A1A]'
-                          : 'bg-[#E5E5E5]'
-                      }`}
-                    />
-                  )}
-                </div>
-              ))}
+          {/* small tip to add only one item image */}
+          <div className="mt-6 rounded-2xl border border-amber-100 bg-amber-50/40 p-3">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white shadow-sm">
+                <span className="text-lg">💡</span>
+              </div>
+
+              <div>
+                <h5 className="text-sm font-semibold text-zinc-900">
+                  Best results
+                </h5>
+
+                <p className="mt-1 text-xs leading-5 text-zinc-600">
+                  Upload <span className="font-medium text-zinc-900">one garment</span> per
+                  image for the most accurate analysis.
+                </p>
+
+                <p className="mt-2 text-[11px] uppercase tracking-[0.18em] text-zinc-400">
+                  Shirt • Pants • Dress • Shoes
+                </p>
+              </div>
             </div>
+          </div>
+
+          <div className="mt-auto pt-6 text-center">
+            <p className="text-[10px] text-[#CCCCCC] uppercase tracking-widest">
+              Zero-Input Engine v2.0
+            </p>
           </div>
         </div>
       </div>
+
+      <style jsx>{`
+        @keyframes scan {
+          0% {
+            transform: translateY(-100%);
+          }
+          100% {
+            transform: translateY(400%);
+          }
+        }
+        .animate-scan {
+          animation: scan 1.5s linear infinite;
+        }
+      `}</style>
     </>
   );
 }

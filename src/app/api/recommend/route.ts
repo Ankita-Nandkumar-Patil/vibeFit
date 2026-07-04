@@ -1,176 +1,205 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { fetchFromN8n, getFallbackRecommendation } from '@/features/style-engine/api/outfit-recommendations';
-import type { VibeRequest, APIErrorResponse, OutfitRecommendation } from '@/features/style-engine/types';
+﻿import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase";
+import { retrievalApp } from "@/lib/agents/retrieval/graph";
+import type { VibeRequest, APIErrorResponse } from "@/features/style-engine/types";
+import {
+  checkRateLimit,
+  corsHeaders,
+  ensureContentLength,
+  getAllowedOrigin,
+  getClientIp,
+  isRateLimitError,
+  rejectDisallowedOrigin,
+  requireServerEnv,
+  sanitizeText,
+  withTimeout,
+} from "@/lib/api/protection";
 
 /**
  * POST /api/recommend
- * Proxies outfit recommendation requests to n8n webhook to avoid CORS issues
+ * Invokes the LangGraph retrieval engine for semantic search and styling.
  */
 export async function POST(request: NextRequest) {
+  const origin = getAllowedOrigin(request);
+  const headers = corsHeaders(origin || null);
+
   try {
-    // Parse and validate request body
+    const originError = rejectDisallowedOrigin(request);
+    if (originError) return originError;
+
+    const sizeError = ensureContentLength(request, 10 * 1024);
+    if (sizeError) return sizeError;
+
+    const envError = requireServerEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_URL",
+      "SUPABASE_KEY",
+      "OPENAI_API_KEY",
+      "GOOGLE_GENAI_API_KEY",
+    ]);
+    if (envError) return envError;
+
+    const supabase = await createClient();
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json(
+        {
+          error: "Unauthorized",
+          message: "You must be signed in to get recommendations",
+          statusCode: 401,
+        } as APIErrorResponse,
+        { status: 401, headers }
+      );
+    }
+
+    const rateLimit = checkRateLimit({
+      key: `recommend:${user.id || getClientIp(request)}`,
+      limit: 8,
+      windowMs: 60_000,
+    });
+
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: "Too Many Requests",
+          message: "Please wait a moment before requesting another recommendation.",
+          statusCode: 429,
+        } as APIErrorResponse,
+        {
+          status: 429,
+          headers: {
+            ...headers,
+            "Retry-After": Math.ceil((rateLimit.resetAt - Date.now()) / 1000).toString(),
+          },
+        }
+      );
+    }
+
     let body: VibeRequest;
-    
+
     try {
       body = await request.json();
     } catch (error) {
-      console.error('❌ [API] Invalid request body:', error);
+      console.error("[API] Invalid recommendation request body:", error);
       return NextResponse.json(
-        { 
-          error: 'Bad Request',
-          message: 'Invalid JSON in request body',
-          statusCode: 400
+        {
+          error: "Bad Request",
+          message: "Invalid JSON in request body",
+          statusCode: 400,
         } as APIErrorResponse,
-        { status: 400 }
+        { status: 400, headers }
       );
     }
 
-    // Validate required fields
-    if (!body.vibe || typeof body.vibe !== 'string') {
-      console.error('❌ [API] Missing or invalid vibe field');
+    if (!body || typeof body.vibe !== "string") {
       return NextResponse.json(
-        { 
-          error: 'Bad Request',
-          message: 'Missing or invalid "vibe" field',
-          statusCode: 400
+        {
+          error: "Bad Request",
+          message: 'Valid "vibe" description is required',
+          statusCode: 400,
         } as APIErrorResponse,
-        { status: 400 }
+        { status: 400, headers }
       );
     }
 
-    if (!body.user_id || typeof body.user_id !== 'string') {
-      console.error('❌ [API] Missing or invalid user_id field');
+    const vibe = sanitizeText(body.vibe, 300);
+
+    if (vibe.length === 0) {
       return NextResponse.json(
-        { 
-          error: 'Bad Request',
-          message: 'Missing or invalid "user_id" field',
-          statusCode: 400
+        {
+          error: "Bad Request",
+          message: 'Valid "vibe" description is required',
+          statusCode: 400,
         } as APIErrorResponse,
-        { status: 400 }
+        { status: 400, headers }
       );
     }
 
-    // Trim vibe and ensure it's not empty
-    body.vibe = body.vibe.trim();
-    if (body.vibe.length === 0) {
-      return NextResponse.json(
-        { 
-          error: 'Bad Request',
-          message: 'Vibe cannot be empty',
-          statusCode: 400
-        } as APIErrorResponse,
-        { status: 400 }
-      );
-    }
-
-    console.log('📨 [API] Processing recommendation request:', {
-      vibe: body.vibe,
-      userId: body.user_id,
-      timestamp: new Date().toISOString()
+    console.info("[API] Invoking recommendation engine", {
+      userId: user.id,
+      timestamp: new Date().toISOString(),
     });
 
-    // Call the n8n webhook from server-side
-    let data: OutfitRecommendation;
-    
     try {
-      data = await fetchFromN8n(body);
-    } catch (error: any) {
-      console.error('❌ [API] Failed to fetch from n8n:', error.message);
-      
-      // Handle specific error cases
-      if (error.message.includes('Cannot connect to n8n')) {
-        // In development, return fallback when n8n is offline
-        if (process.env.NODE_ENV === 'development') {
-          console.log('🔄 [API] Using fallback for development (n8n offline)');
-          data = getFallbackRecommendation(body.vibe);
-          return NextResponse.json(data);
-        }
-        
-        return NextResponse.json(
-          { 
-            error: 'Service Unavailable',
-            message: 'Style engine is currently offline. Please try again later.',
-            statusCode: 503
-          } as APIErrorResponse,
-          { status: 503 }
-        );
+      const graphState = await withTimeout(
+        retrievalApp.invoke({
+          vibe,
+          userId: user.id,
+        })
+      );
+
+      if (graphState.error) {
+        throw new Error(graphState.error);
       }
-      
-      if (error.message.includes('timed out')) {
-        return NextResponse.json(
-          { 
-            error: 'Request Timeout',
-            message: 'The style engine took too long to respond. Please try again.',
-            statusCode: 408
-          } as APIErrorResponse,
-          { status: 408 }
-        );
-      }
-      
-      if (error.message.includes('Invalid response format')) {
-        // In development, include more details about what went wrong
-        const detailedMessage = process.env.NODE_ENV === 'development' 
-          ? error.message 
-          : 'Received invalid data from style engine.';
-          
-        return NextResponse.json(
-          { 
-            error: 'Bad Gateway',
-            message: detailedMessage,
-            statusCode: 502,
-            details: process.env.NODE_ENV === 'development' ? {
-              error: error.message,
-              hint: 'Check server logs for raw n8n response structure'
-            } : undefined
-          } as APIErrorResponse,
-          { status: 502 }
-        );
-      }
-      
-      // Generic server error
+
+      const data = graphState.recommendation;
+
+      console.info("[API] Recommendation processed", {
+        outfitName: data.outfit_name,
+        itemCount: data.items?.length || 0,
+      });
+
+      return NextResponse.json(data, { headers });
+    } catch (graphError: any) {
+      console.error("[API] Recommendation engine failed:", graphError.message);
+      const timedOut = graphError.message === "Request timed out";
+      const rateLimited = isRateLimitError(graphError);
+      const statusCode = timedOut ? 504 : rateLimited ? 503 : 500;
+
       return NextResponse.json(
-        { 
-          error: 'Internal Server Error',
-          message: error.message || 'Failed to process your request',
-          statusCode: 500,
-          details: process.env.NODE_ENV === 'development' ? error.stack : undefined
+        {
+          error: timedOut
+            ? "Gateway Timeout"
+            : rateLimited
+              ? "Service Unavailable"
+              : "Internal Server Error",
+          message: timedOut
+            ? "The AI service took too long to respond. Please try again."
+            : rateLimited
+              ? "The AI service is temporarily busy. Please try again shortly."
+              : process.env.NODE_ENV === "development"
+                ? graphError.message || "Failed to process your style request"
+                : "Failed to process your style request",
+          statusCode,
+          details: process.env.NODE_ENV === "development" ? graphError.stack : undefined,
         } as APIErrorResponse,
-        { status: 500 }
+        { status: statusCode, headers }
       );
     }
-
-    console.log('✅ [API] Successfully processed recommendation:', {
-      outfitName: data.outfit_name,
-      itemCount: data.items?.length || 0,
-      timestamp: new Date().toISOString()
-    });
-
-    // Return the successful response
-    return NextResponse.json(data);
-
   } catch (unexpectedError: any) {
-    // Catch any unexpected errors
-    console.error('💥 [API] Unexpected error:', unexpectedError);
-    
+    console.error("[API] Unexpected recommendation error:", unexpectedError);
+
     return NextResponse.json(
-      { 
-        error: 'Internal Server Error',
-        message: 'An unexpected error occurred',
+      {
+        error: "Internal Server Error",
+        message: "An unexpected error occurred",
         statusCode: 500,
-        details: process.env.NODE_ENV === 'development' ? unexpectedError.stack : undefined
+        details: process.env.NODE_ENV === "development" ? unexpectedError.stack : undefined,
       } as APIErrorResponse,
-      { status: 500 }
+      { status: 500, headers }
     );
   }
 }
 
-// Optional: Add OPTIONS method for CORS preflight if needed
 export async function OPTIONS(request: NextRequest) {
-  return new NextResponse(null, { 
-    status: 200,
+  const origin = getAllowedOrigin(request);
+
+  if (origin === false) {
+    return new NextResponse(null, { status: 403 });
+  }
+
+  return new NextResponse(null, {
+    status: 204,
     headers: {
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    }
+      ...corsHeaders(origin || null),
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+    },
   });
 }

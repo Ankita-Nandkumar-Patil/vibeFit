@@ -1,0 +1,457 @@
+{
+  "name": "Data Engine",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wardrobe-ingestion",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -800,
+        -336
+      ],
+      "id": "986bb252-a556-4d4c-9922-3b37a73c9f2d",
+      "name": "Webhook",
+      "webhookId": "2f24f271-439a-4e24-a9b8-9e82f9470f57"
+    },
+    {
+      "parameters": {
+        "content": "The Trigger: A Supabase Webhook fires, hitting your n8n tunnel.",
+        "height": 80,
+        "width": 224
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -864,
+        -464
+      ],
+      "typeVersion": 1,
+      "id": "e8ff48d3-e00c-43ac-9e52-25fa0e41ab12",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "Feature Extraction: Gemini 2.5 Flash transforms raw pixels into a structured JSON schema (fabric, category, style).",
+        "height": 96,
+        "width": 256
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -416,
+        -320
+      ],
+      "typeVersion": 1,
+      "id": "647702a1-52b6-4938-af44-0ac5ada51940",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "Semantic Encoding: OpenAI generates a 1536-dimension embedding for high-accuracy RAG retrieval.",
+        "height": 96
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        304,
+        -320
+      ],
+      "typeVersion": 1,
+      "id": "a7ca070a-482e-4c1b-b256-b050e27a77a5",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "Database Indexing: Syncing the vector back to pgvector to enable intent-based searching.",
+        "height": 80,
+        "width": 256
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        688,
+        -320
+      ],
+      "typeVersion": 1,
+      "id": "e512fb42-b846-4f06-b337-7cef10ecd0e5",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "\nINGESTION PIPELINE",
+        "height": 80,
+        "width": 182,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -32,
+        -448
+      ],
+      "typeVersion": 1,
+      "id": "4809e798-9d41-4937-9d12-5bf3986f7ac7",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.body.record.image_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        -576,
+        -176
+      ],
+      "id": "ade956e5-7571-4297-b724-c0ba636a0479",
+      "name": "Fetch Image Buffer"
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "text": "You are a professional fashion AI. Analyze the provided image.\n\nCRITICAL INSTRUCTION: First, determine if the image is a wearable clothing item, footwear, or fashion accessory. If it is NOT (e.g., a pet, food, a landscape, or a person without clear clothing focus), you must set is_clothing to false.\n\nRespond ONLY with a JSON object. No markdown backticks.\n{\n\"is_clothing\": boolean,\n\"color\": \"string\",\n\"category\": \"tops | bottoms | dresses | outerwear | shoes | accessories\",\n\"subcategory\": \"string\",\n\"tags\": [\"string\"],\n\"occasions\": [\"string\"],\n\"seasons\": [\"string\"],\n\"reasoning\": \"If is_clothing is false, explain why. Otherwise, leave empty.\"\n}",
+        "inputType": "binary",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        -336,
+        -176
+      ],
+      "id": "b13a98b1-5c57-404c-aa5d-63e146310b3c",
+      "name": "Gemini Vision Engine",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "KTEb1ED3xBOpp2bF",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Grab and clean the Gemini output\nconst rawText = $input.first().json.content.parts[0].text;\nconst cleanJson = rawText.replace(/```json|```/g, \"\").trim();\nconst item = JSON.parse(cleanJson);\n\n// 2. The \"Stringification\" Logic (For Vector Search)\n// We merge metadata into a semantic sentence for the Embedding model.\nconst searchString = `\n  A ${item.color} ${item.subcategory} categorized as ${item.category}. \n  Style: ${item.tags?.join(', ') || 'minimal'}. \n  Occasion: ${item.occasions?.join(', ') || 'any'}. \n  Season: ${item.seasons?.join(', ') || 'all-year'}.\n`.replace(/\\s+/g, ' ').trim();\n\n// 3. Return the item + the new searchString\nreturn {\n  ...item,\n  searchString \n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        -176
+      ],
+      "id": "b34aef67-d732-4457-aab6-1221f23a8772",
+      "name": "Payload Sanitizer"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "text-embedding-3-small"
+            },
+            {
+              "name": "input",
+              "value": "={{ $json.searchString }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        496,
+        -176
+      ],
+      "id": "64adb400-59d5-444e-97e3-55c08a365cc3",
+      "name": "OpenAI Vectorizer",
+      "credentials": {
+        "openAiApi": {
+          "id": "9Ys7aDFZkgAoMn3B",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "items",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "condition": "eq",
+              "keyValue": "={{ $('Webhook').item.json.body.record.id }}"
+            }
+          ]
+        },
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "color",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.color }}"
+            },
+            {
+              "fieldId": "category",
+              "fieldValue": "={{ $('Webhook').item.json.body.record.category }}"
+            },
+            {
+              "fieldId": "subcategory",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.subcategory }}"
+            },
+            {
+              "fieldId": "tags",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.tags }}"
+            },
+            {
+              "fieldId": "occasions",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.occasions }}"
+            },
+            {
+              "fieldId": "seasons",
+              "fieldValue": "={{ $('Payload Sanitizer').item.json.seasons }}"
+            },
+            {
+              "fieldId": "embedding",
+              "fieldValue": "={{ $json.data[0].embedding }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        768,
+        -176
+      ],
+      "id": "1835c02a-d2f6-4c93-853d-e7f86dc85cc1",
+      "name": "Supabase Vector Sync",
+      "executeOnce": false,
+      "alwaysOutputData": true,
+      "credentials": {
+        "supabaseApi": {
+          "id": "FCyrzWl3JInOTKgt",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n\"success\": false,\n\"error\": \"NON_CLOTHING_ITEM\",\n\"message\": \"The AI determined this is not a clothing item.\",\n\"reasoning\": \"{{ $json.reasoning }}\"\n}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        320,
+        48
+      ],
+      "id": "afdc2d2f-a63a-403b-a467-7318642c3ed5",
+      "name": "Response: Invalid Item (422)"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\n  \"success\": false,\n  \"error\": \"AI_PARSING_FAILURE\",\n  \"message\": \"The AI provided an unrecognizable response format.\",\n  \"trace_id\": \"{{ $execution.id }}\"\n}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -64,
+        96
+      ],
+      "id": "a1cecba1-516c-4cbe-9e05-284f28cf79a1",
+      "name": "Response: System Failure (500)"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.is_clothing }}",
+                    "rightValue": "true",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "a427c7f6-5246-4fd5-9b6a-e6112b27f296"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "bef9d41f-678c-44b0-8dc8-031fc894466c",
+                    "leftValue": "={{ $json.is_clothing }}",
+                    "rightValue": "false",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -80,
+        -176
+      ],
+      "id": "7f38e272-03dd-4b3d-b8d1-5b71dccaca9a",
+      "name": "Switch: Is Clothing?"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Fetch Image Buffer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Image Buffer": {
+      "main": [
+        [
+          {
+            "node": "Gemini Vision Engine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Vision Engine": {
+      "main": [
+        [
+          {
+            "node": "Switch: Is Clothing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload Sanitizer": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Vectorizer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Vectorizer": {
+      "main": [
+        [
+          {
+            "node": "Supabase Vector Sync",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Is Clothing?": {
+      "main": [
+        [
+          {
+            "node": "Payload Sanitizer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Response: Invalid Item (422)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Response: System Failure (500)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "2dc6b66b-b578-4aee-a01f-c40eda1ac35c",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "f069f279c97645e8f7aba7b868227e3d5f7e530233af63e620b6f8bbc4cc853d"
+  },
+  "id": "9tex8xhmyDuSDEXD",
+  "tags": [
+    {
+      "updatedAt": "2026-04-20T15:42:27.982Z",
+      "createdAt": "2026-04-20T15:42:27.982Z",
+      "id": "6gQB8dHYkQ2hTRDn",
+      "name": "vibeFit"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+﻿import { createBrowserClient } from '@supabase/ssr'
+import { Database } from '@/types/database.types'
+
+function requirePublicSupabaseEnv() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error('Supabase public environment variables are not configured.')
+  }
+
+  return { supabaseUrl, supabaseAnonKey }
+}
+
+export const createClient = () => {
+  const { supabaseUrl, supabaseAnonKey } = requirePublicSupabaseEnv()
+
+  return createBrowserClient<Database>(
+    supabaseUrl,
+    supabaseAnonKey
+  )
+}

@@ -1,149 +1,218 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/utils/supabase/client';
-import type { Database } from '@/types/database.types';
+﻿import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase";
+import { ingestionAgent } from "@/lib/agents/ingestion/graph";
+import { DEFAULT_GARMENT_VALUES } from "@/lib/constants";
+import sharp from "sharp";
+import { checkIsWearable } from "@/lib/agents/ingestion/nodes/gatekeeper";
+import {
+  checkRateLimit,
+  corsHeaders,
+  ensureContentLength,
+  getAllowedOrigin,
+  getClientIp,
+  isRateLimitError,
+  rejectDisallowedOrigin,
+  requireServerEnv,
+  sanitizeText,
+  withTimeout,
+} from "@/lib/api/protection";
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
+]);
+
+function getImageExtension(file: File) {
+  const extension = file.name.split(".").pop()?.toLowerCase();
+
+  if (extension && /^[a-z0-9]{2,5}$/.test(extension)) {
+    return extension;
+  }
+
+  switch (file.type) {
+    case "image/png":
+      return "png";
+    case "image/webp":
+      return "webp";
+    case "image/heic":
+      return "heic";
+    case "image/heif":
+      return "heif";
+    default:
+      return "jpg";
+  }
+}
 
 export async function POST(request: NextRequest) {
+  const origin = getAllowedOrigin(request);
+  const headers = corsHeaders(origin || null);
+
   try {
+    const originError = rejectDisallowedOrigin(request);
+    if (originError) return originError;
+
+    const sizeError = ensureContentLength(request, MAX_IMAGE_BYTES + 1024 * 1024);
+    if (sizeError) return sizeError;
+
+    const envError = requireServerEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "OPENAI_API_KEY",
+      "GOOGLE_GENAI_API_KEY",
+      "SUPABASE_URL",
+      "SUPABASE_KEY",
+    ]);
+    if (envError) return envError;
+
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Authentication required" }, { status: 401, headers });
+    }
+
+    const rateLimit = checkRateLimit({
+      key: `ingest:${user.id || getClientIp(request)}`,
+      limit: 5,
+      windowMs: 60_000,
+    });
+
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: "Please wait a moment before uploading another item." },
+        {
+          status: 429,
+          headers: {
+            ...headers,
+            "Retry-After": Math.ceil((rateLimit.resetAt - Date.now()) / 1000).toString(),
+          },
+        }
+      );
+    }
+
     const formData = await request.formData();
-    const file = formData.get('file') as File;
-    const userId = formData.get('userId') as string;
-    const itemData = JSON.parse(formData.get('itemData') as string || '{}');
+    const file = formData.get("file");
 
-    if (!file) {
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "No file provided" }, { status: 400, headers });
+    }
+
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
       return NextResponse.json(
-        { error: 'No file provided' },
-        { status: 400 }
+        { error: "Only JPEG, PNG, WebP, HEIC, or HEIF images are allowed." },
+        { status: 415, headers }
       );
     }
 
-    // Initialize Supabase client
-    const supabase = createClient();
-    if (!supabase) {
-      console.error('Supabase client not initialized');
+    if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
       return NextResponse.json(
-        { error: 'Service temporarily unavailable' },
-        { status: 503 }
+        { error: "Image must be smaller than 5 MB." },
+        { status: 413, headers }
       );
     }
 
-    // Upload to Supabase Storage
-    const fileExt = file.name.split('.').pop();
-    const fileName = `${Math.random()}.${fileExt}`;
-    const filePath = fileName;
+    const rawBuffer = Buffer.from(await file.arrayBuffer());
+    const compressedBuffer = await sharp(rawBuffer)
+      .resize(512, 512, { fit: "inside" })
+      .jpeg({ quality: 80 })
+      .toBuffer();
 
-    const { data: storageData, error: storageError } = await (supabase as any).storage
-      .from('wardrobe')
-      .upload(filePath, file);
+    const compressedBase64 = `data:image/jpeg;base64,${compressedBuffer.toString("base64")}`;
+    const isWearable = await withTimeout(checkIsWearable(compressedBase64), 20_000);
 
-    if (storageError) {
-      console.error('Storage error:', storageError);
-      
-      // Check if error is related to non-clothing item (mock validation for now)
-      // In production, this would call your n8n workflow
-      if (storageError.message?.includes('validation') || 
-          storageError.message?.includes('clothing')) {
-        return NextResponse.json(
-          { error: 'VibeFit only accepts clothing. Try a different photo!' },
-          { status: 422 }
-        );
-      }
-      
+    if (!isWearable) {
+      console.info("[API] Blocked non-wearable upload", { userId: user.id });
       return NextResponse.json(
-        { error: 'AI Analysis failed. Our robots are confused—please try again.' },
-        { status: 500 }
+        { error: "Vibe Check Failed: Only clothing, shoes, or accessories are allowed." },
+        { status: 400, headers }
       );
     }
 
-    // Get public URL
-    const { data: urlData } = (supabase as any).storage
-      .from('wardrobe')
-      .getPublicUrl(filePath);
+    const fileExt = getImageExtension(file);
+    const fileName = `${crypto.randomUUID()}.${fileExt}`;
 
-    const publicUrl = urlData?.publicUrl;
+    const { error: storageError } = await supabase.storage
+      .from("wardrobe")
+      .upload(fileName, file, {
+        cacheControl: "3600",
+        upsert: false,
+      });
 
-    if (!publicUrl) {
-      return NextResponse.json(
-        { error: 'Failed to get public URL' },
-        { status: 500 }
-      );
-    }
+    if (storageError) throw storageError;
 
-    // Insert item into database
-    const insertData: Database['public']['Tables']['items']['Insert'] = {
-      user_id: userId,
-      name: itemData.name,
-      category: itemData.category,
-      image_url: publicUrl,
-      subcategory: itemData.subcategory || null,
-      color: itemData.color || null,
-      brand: itemData.brand || null,
-      size: itemData.size || null,
-      embedding: null,
-      metadata: itemData.metadata || {},
-      tags: itemData.tags || [],
-      occasions: itemData.occasions || [],
-      seasons: itemData.seasons || [],
-      last_worn: null,
-      wear_count: 0,
-      cost: null
-    };
+    const {
+      data: { publicUrl },
+    } = supabase.storage.from("wardrobe").getPublicUrl(fileName);
 
-    const { data: insertedItem, error: dbError } = await (supabase as any)
-      .from('items')
-      .insert([insertData])
+    const { data: insertedItem, error: dbError } = await supabase
+      .from("items")
+      .insert([
+        {
+          image_url: publicUrl,
+          user_id: user.id,
+          name: "Identifying Piece...",
+          status: "extracting",
+          category: DEFAULT_GARMENT_VALUES.category,
+          subcategory: DEFAULT_GARMENT_VALUES.subcategory,
+          vibe: DEFAULT_GARMENT_VALUES.vibe,
+          metadata: {
+            source: "web-upload",
+            timestamp: new Date().toISOString(),
+            original_name: sanitizeText(file.name, 120),
+          },
+        },
+      ])
       .select()
       .single();
 
-    if (dbError) {
-      console.error('Database error:', dbError);
-      
-      // Clean up uploaded file on database error
-      await (supabase as any).storage
-        .from('wardrobe')
-        .remove([filePath]);
-      
-      return NextResponse.json(
-        { error: 'Failed to save item' },
-        { status: 500 }
-      );
-    }
+    if (dbError) throw dbError;
 
-    // In production, here you would trigger the n8n workflow for AI analysis
-    // For now, we'll simulate the validation
-    
-    // Mock validation: reject if file name contains certain keywords (for testing)
-    if (file.name.toLowerCase().includes('document') || 
-        file.name.toLowerCase().includes('landscape') ||
-        file.name.toLowerCase().includes('food')) {
-      // Clean up if not clothing
-      await (supabase as any).storage
-        .from('wardrobe')
-        .remove([filePath]);
-      
-      await (supabase as any)
-        .from('items')
-        .delete()
-        .eq('id', insertedItem.id);
-      
-      return NextResponse.json(
-        { error: 'VibeFit only accepts clothing. Try a different photo!' },
-        { status: 422 }
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        item: insertedItem,
-        imageUrl: publicUrl
-      }
-    });
-    
-  } catch (error) {
-    console.error('API error:', error);
     return NextResponse.json(
-      { error: 'AI Analysis failed. Our robots are confused—please try again.' },
-      { status: 500 }
+      {
+        success: true,
+        imageUrl: publicUrl,
+        compressedImage: compressedBase64,
+        data: {
+          item: insertedItem,
+        },
+      },
+      { headers }
+    );
+    
+  } catch (error: any) {
+    console.error("[API] Upload ingestion error:", error.message || error);
+    return NextResponse.json(
+      {
+        error:
+          process.env.NODE_ENV === "development"
+            ? error.message || "Internal Server Error"
+            : "Upload failed. Please try again.",
+      },
+      { status: 500, headers }
     );
   }
+}
+
+export async function OPTIONS(request: NextRequest) {
+  const origin = getAllowedOrigin(request);
+
+  if (origin === false) {
+    return new NextResponse(null, { status: 403 });
+  }
+
+  return new NextResponse(null, {
+    status: 204,
+    headers: {
+      ...corsHeaders(origin || null),
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+    },
+  });
 }

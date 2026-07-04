@@ -119,7 +119,7 @@ export default function OutfitCanvas() {
               variant="outline"
               className="w-full sm:w-auto sm:min-w-[150px] justify-center"
             >
-              Add to Almirah
+              Add to VibeFit
             </Button>
           </div>
         </div>

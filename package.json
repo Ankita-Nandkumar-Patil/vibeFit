@@ -1,5 +1,5 @@
 {
-  "name": "almirah",
+  "name": "vibeFit",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -9,16 +9,23 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@langchain/core": "^1.1.44",
+    "@langchain/google-genai": "^2.1.30",
+    "@langchain/langgraph": "^1.2.9",
+    "@langchain/openai": "^1.4.5",
     "@prisma/client": "^7.7.0",
+    "@supabase/auth-helpers-nextjs": "^0.15.0",
     "@supabase/ssr": "^0.10.2",
-    "@supabase/supabase-js": "^2.103.2",
+    "@supabase/supabase-js": "^2.105.1",
     "framer-motion": "^12.38.0",
+    "i": "^0.3.7",
     "lucide-react": "^1.8.0",
     "next": "16.2.0",
     "prisma": "^7.7.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "react-hot-toast": "^2.6.0"
+    "react-hot-toast": "^2.6.0",
+    "sharp": "^0.34.5"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

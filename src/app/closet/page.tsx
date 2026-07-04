@@ -2,9 +2,9 @@
 
 import React, { useState } from 'react';
 import ClosetGrid from '@/features/closet/components/ClosetGrid';
-import SearchBar from '@/features/closet/components/SearchBar';
+// import SearchBar from '@/features/closet/components/SearchBar';
 import AddItemDrawer from '@/features/closet/components/AddItemDrawer';
-import StyleSuggestions from '@/features/closet/components/StyleSuggestions';
+// import StyleSuggestions from '@/features/closet/components/StyleSuggestions';
 import { Plus } from 'lucide-react';
 import type { Database } from '@/types/database.types';
 
@@ -44,7 +44,7 @@ export default function ClosetPage() {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <h1 className="text-4xl md:text-5xl">My Closet</h1>
             <div className="flex items-center gap-4">
-              <SearchBar onSearch={handleSearch} />
+              {/* <SearchBar onSearch={handleSearch} /> */}
               <button
                 onClick={handleAddItem}
                 className="btn-primary flex items-center gap-2 whitespace-nowrap"
@@ -70,11 +70,11 @@ export default function ClosetPage() {
       <AddItemDrawer
         isOpen={isAddDrawerOpen}
         onClose={() => setIsAddDrawerOpen(false)}
-        onSave={handleSaveItem}
+        // onSave={handleSaveItem}
       />
 
       {/* Style Suggestions Sidebar */}
-      <StyleSuggestions wardrobeCount={0} />
+      {/* <StyleSuggestions wardrobeCount={0} /> */}
 
       {/* Floating Action Button for Mobile */}
       <button

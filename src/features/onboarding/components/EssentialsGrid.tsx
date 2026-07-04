@@ -73,7 +73,7 @@ export default function EssentialsGrid() {
   };
 
   const buttonText = isBalancedSelection() 
-    ? 'Complete My Almirah' 
+    ? 'Complete My VibeFit' 
     : 'Continue';
 
   const renderCategorySection = (categoryName: string, items: Item[]) => {
@@ -119,7 +119,7 @@ export default function EssentialsGrid() {
       </h1>
       
       <p className="text-sm text-zinc-500 text-center mb-16 max-w-2xl mx-auto">
-        Select the pieces already in your wardrobe to begin your digital Almirah.
+        Select the pieces already in your wardrobe to begin your digital VibeFit.
       </p>
 
       <div className="space-y-8 mb-8">
@@ -145,7 +145,7 @@ export default function EssentialsGrid() {
 
       {showValidationHint && (
         <p className="text-sm text-zinc-500 text-center mb-4">
-          Please select at least one top, bottom, and layer to balance your Almirah.
+          Please select at least one top, bottom, and layer to balance your VibeFit.
         </p>
       )}
       

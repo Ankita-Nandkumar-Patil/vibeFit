@@ -1,0 +1,8 @@
+{
+  "imports": {
+    "supabase": "npm:@supabase/supabase-js@2",
+    "@langchain/langgraph": "npm:@langchain/langgraph",
+    "@google/generative-ai": "npm:@google/generative-ai",
+    "openai": "npm:openai"
+  }
+}
