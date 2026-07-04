@@ -1,7 +1,7 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase";
 import { ingestionAgent } from "@/lib/agents/ingestion/graph";
-import { DEFAULT_GARMENT_VALUES } from "@/lib/constants";
+import { DEFAULT_GARMENT_VALUES, SECURITY_LIMITS } from "@/lib/constants";
 import sharp from "sharp";
 import { checkIsWearable } from "@/lib/agents/ingestion/nodes/gatekeeper";
 import {
@@ -17,7 +17,6 @@ import {
   withTimeout,
 } from "@/lib/api/protection";
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -55,7 +54,7 @@ export async function POST(request: NextRequest) {
     const originError = rejectDisallowedOrigin(request);
     if (originError) return originError;
 
-    const sizeError = ensureContentLength(request, MAX_IMAGE_BYTES + 1024 * 1024);
+    const sizeError = ensureContentLength(request, SECURITY_LIMITS.maxImageSizeBytes + 1024 * 1024);
     if (sizeError) return sizeError;
 
     const envError = requireServerEnv([
@@ -78,10 +77,45 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Authentication required" }, { status: 401, headers });
     }
 
+    const { count, error: countError } = await supabase
+      .from("items")
+      .select("*", {
+        count: "exact",
+        head: true,
+      })
+      .eq("user_id", user.id);
+
+    if (countError) {
+      console.error(countError);
+
+      return NextResponse.json(
+        {
+          error: "Unable to verify upload quota.",
+        },
+        {
+          status: 500,
+          headers,
+        }
+      );
+    }
+
+    if ((count ?? 0) >= SECURITY_LIMITS.upload.lifetimeUploads) {
+      return NextResponse.json(
+        {
+          error:
+            "You've reached the portfolio upload limit (25 items). Please contact me if you'd like a larger demo.",
+        },
+        {
+          status: 403,
+          headers,
+        }
+      );
+    }
+
     const rateLimit = checkRateLimit({
       key: `ingest:${user.id || getClientIp(request)}`,
-      limit: 5,
-      windowMs: 60_000,
+      limit: SECURITY_LIMITS.upload.requestsPerMinute,
+      windowMs: SECURITY_LIMITS.requestTimeoutMs,
     });
 
     if (!rateLimit.allowed) {
@@ -111,7 +145,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
+    if (file.size <= 0 || file.size > SECURITY_LIMITS.maxImageSizeBytes) {
       return NextResponse.json(
         { error: "Image must be smaller than 5 MB." },
         { status: 413, headers }

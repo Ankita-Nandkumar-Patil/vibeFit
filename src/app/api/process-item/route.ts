@@ -9,6 +9,7 @@ import {
   rejectDisallowedOrigin,
   requireServerEnv,
 } from "@/lib/api/protection";
+import { SECURITY_LIMITS } from "@/lib/constants";
 
 export async function POST(request: NextRequest) {
   const origin = getAllowedOrigin(request);
@@ -40,10 +41,10 @@ export async function POST(request: NextRequest) {
       );
     }
     const rateLimit = checkRateLimit({
-  key: `process:${user.id || getClientIp(request)}`,
-  limit: 3,
-  windowMs: 60_000,
-});
+      key: `process:${user.id || getClientIp(request)}`,
+      limit: SECURITY_LIMITS.processing.requestsPerMinute,
+      windowMs: SECURITY_LIMITS.requestTimeoutMs,
+    });
 
 if (!rateLimit.allowed) {
   return NextResponse.json(

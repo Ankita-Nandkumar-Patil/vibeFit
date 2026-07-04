@@ -71,9 +71,13 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.error || "Ingestion gateway rejected this request",
+        const error = new Error(
+          result.error || "Ingestion gateway rejected this request"
         );
+
+        (error as any).status = response.status;
+
+        throw error;
       }
 
       // Close immediately.
@@ -106,6 +110,7 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
 
       // 🚀 THE SANITIZER FIX: Parse out raw tech jargon for a premium UX
       const rawMessage = error.message || "";
+      const status = error.status;
       let cleanMessage =
         "Our fashion engine is currently experiencing high traffic. Your file is safe—please try again shortly.";
 
@@ -118,7 +123,9 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
           "Authentication gateway mismatch. Please verify system environment API configurations.";
       } else if (rawMessage.includes("429") || rawMessage.includes("Quota")) {
         cleanMessage =
-          "The AI processing queue is completely full right now. Please wait a moment before uploading another piece.";
+          "You've reached the upload limit for now. Please wait a minute before trying again.";
+      } else if (status === 403) {
+        cleanMessage = rawMessage;
       } else if (rawMessage.includes("Ingestion gateway rejected")) {
         cleanMessage =
           "This image format or quality could not be parsed securely. Try uploading a direct screenshot or high-contrast photo.";
@@ -175,13 +182,10 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
                   </div>
                 </div>
                 <button
-                  onClick={() => {
-                    setLocalError(null);
-                    fileInputRef.current?.click();
-                  }}
+                  onClick={handleClose}
                   className="text-[11px] font-medium tracking-wide uppercase bg-slate-900 text-white py-1.5 px-3 rounded hover:bg-slate-800 transition-colors"
                 >
-                  Try Another Image
+                  Try Again Later
                 </button>
               </div>
             )}
@@ -246,8 +250,9 @@ export default function AddItemDrawer({ isOpen, onClose }: AddItemDrawerProps) {
                 </h5>
 
                 <p className="mt-1 text-xs leading-5 text-zinc-600">
-                  Upload <span className="font-medium text-zinc-900">one garment</span> per
-                  image for the most accurate analysis.
+                  Upload{" "}
+                  <span className="font-medium text-zinc-900">one garment</span>{" "}
+                  per image for the most accurate analysis.
                 </p>
 
                 <p className="mt-2 text-[11px] uppercase tracking-[0.18em] text-zinc-400">
