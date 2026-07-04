@@ -7,6 +7,8 @@ export default function DebugPage() {
   const [debugInfo, setDebugInfo] = useState<any>({});
 
   useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return;
+
     const checkEnvironment = async () => {
       console.log("🔍 DEBUG PAGE - Checking environment...");
 
@@ -99,6 +101,15 @@ export default function DebugPage() {
 
     checkEnvironment();
   }, []);
+
+  if (process.env.NODE_ENV === 'production') {
+    return (
+      <div className="studio-container">
+        <h1 className="text-3xl mb-4">Not available</h1>
+        <p className="text-sm text-[#666666]">Debug diagnostics are disabled in production.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="studio-container">

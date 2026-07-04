@@ -70,7 +70,7 @@ export default function ClosetPage() {
       <AddItemDrawer
         isOpen={isAddDrawerOpen}
         onClose={() => setIsAddDrawerOpen(false)}
-        onSave={handleSaveItem}
+        // onSave={handleSaveItem}
       />
 
       {/* Style Suggestions Sidebar */}

@@ -42,6 +42,7 @@ export const IngestionState = Annotation.Root({
 
 export const RetrievalState = Annotation.Root({
   vibe: Annotation<string>(),         // User input (e.g., "Bangalore tech event")
+  userId: Annotation<string>(),       // Authenticated user used to isolate wardrobe search
   queryVector: Annotation<number[]>(), // The embedding
   retrievedItems: Annotation<any[]>(), // Supabase results
   recommendation: Annotation<OutfitRecommendation>(), // Final output

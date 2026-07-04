@@ -1,4 +1,5 @@
 import AuthForm from '@/features/auth/components/AuthForm';
+import { Suspense } from "react";
 
 export default function LoginPage() {
   return (
@@ -15,7 +16,9 @@ export default function LoginPage() {
         </div>
 
         {/* Auth Component */}
-        <AuthForm />
+        <Suspense fallback={<div>Loading...</div>}>
+          <AuthForm />
+        </Suspense>
 
         {/* Footer Note */}
         <div className="text-center">

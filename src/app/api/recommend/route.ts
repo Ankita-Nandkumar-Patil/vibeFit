@@ -1,120 +1,205 @@
-import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase';
-import { retrievalApp } from '@/lib/agents/retrieval/graph'; // LangGraph Graph import kara
-import type { VibeRequest, APIErrorResponse } from '@/features/style-engine/types';
+﻿import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase";
+import { retrievalApp } from "@/lib/agents/retrieval/graph";
+import type { VibeRequest, APIErrorResponse } from "@/features/style-engine/types";
+import {
+  checkRateLimit,
+  corsHeaders,
+  ensureContentLength,
+  getAllowedOrigin,
+  getClientIp,
+  isRateLimitError,
+  rejectDisallowedOrigin,
+  requireServerEnv,
+  sanitizeText,
+  withTimeout,
+} from "@/lib/api/protection";
 
 /**
  * POST /api/recommend
  * Invokes the LangGraph retrieval engine for semantic search and styling.
  */
 export async function POST(request: NextRequest) {
+  const origin = getAllowedOrigin(request);
+  const headers = corsHeaders(origin || null);
+
   try {
+    const originError = rejectDisallowedOrigin(request);
+    if (originError) return originError;
+
+    const sizeError = ensureContentLength(request, 10 * 1024);
+    if (sizeError) return sizeError;
+
+    const envError = requireServerEnv([
+      "NEXT_PUBLIC_SUPABASE_URL",
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+      "SUPABASE_URL",
+      "SUPABASE_KEY",
+      "OPENAI_API_KEY",
+      "GOOGLE_GENAI_API_KEY",
+    ]);
+    if (envError) return envError;
+
     const supabase = await createClient();
-    
-    // 1. Validate Session
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    
+
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
     if (authError || !user) {
       return NextResponse.json(
-        { 
-          error: 'Unauthorized',
-          message: 'You must be signed in to get recommendations',
-          statusCode: 401
+        {
+          error: "Unauthorized",
+          message: "You must be signed in to get recommendations",
+          statusCode: 401,
         } as APIErrorResponse,
-        { status: 401 }
+        { status: 401, headers }
       );
     }
 
-    // 2. Parse and validate request body
+    const rateLimit = checkRateLimit({
+      key: `recommend:${user.id || getClientIp(request)}`,
+      limit: 8,
+      windowMs: 60_000,
+    });
+
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          error: "Too Many Requests",
+          message: "Please wait a moment before requesting another recommendation.",
+          statusCode: 429,
+        } as APIErrorResponse,
+        {
+          status: 429,
+          headers: {
+            ...headers,
+            "Retry-After": Math.ceil((rateLimit.resetAt - Date.now()) / 1000).toString(),
+          },
+        }
+      );
+    }
+
     let body: VibeRequest;
-    
+
     try {
       body = await request.json();
     } catch (error) {
-      console.error('❌ [API] Invalid request body:', error);
+      console.error("[API] Invalid recommendation request body:", error);
       return NextResponse.json(
-        { 
-          error: 'Bad Request',
-          message: 'Invalid JSON in request body',
-          statusCode: 400
+        {
+          error: "Bad Request",
+          message: "Invalid JSON in request body",
+          statusCode: 400,
         } as APIErrorResponse,
-        { status: 400 }
+        { status: 400, headers }
       );
     }
 
-    // Validate vibe field
-    if (!body.vibe || typeof body.vibe !== 'string' || body.vibe.trim().length === 0) {
+    if (!body || typeof body.vibe !== "string") {
       return NextResponse.json(
-        { 
-          error: 'Bad Request',
+        {
+          error: "Bad Request",
           message: 'Valid "vibe" description is required',
-          statusCode: 400
+          statusCode: 400,
         } as APIErrorResponse,
-        { status: 400 }
+        { status: 400, headers }
       );
     }
 
-    console.log('🧠 [API] Invoking LangGraph Retrieval Engine:', {
-      vibe: body.vibe.trim(),
+    const vibe = sanitizeText(body.vibe, 300);
+
+    if (vibe.length === 0) {
+      return NextResponse.json(
+        {
+          error: "Bad Request",
+          message: 'Valid "vibe" description is required',
+          statusCode: 400,
+        } as APIErrorResponse,
+        { status: 400, headers }
+      );
+    }
+
+    console.info("[API] Invoking recommendation engine", {
       userId: user.id,
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
     });
 
-    // 3. Invoke LangGraph instead of n8n[cite: 5, 13]
     try {
-      const graphState = await retrievalApp.invoke({
-        vibe: body.vibe.trim(),
-      });
+      const graphState = await withTimeout(
+        retrievalApp.invoke({
+          vibe,
+          userId: user.id,
+        })
+      );
 
-      // Jar graph madhe error set jali asel tar
       if (graphState.error) {
         throw new Error(graphState.error);
       }
 
       const data = graphState.recommendation;
 
-      console.log('✅ [API] Successfully processed recommendation:', {
+      console.info("[API] Recommendation processed", {
         outfitName: data.outfit_name,
-        itemCount: data.items?.length || 0
+        itemCount: data.items?.length || 0,
       });
 
-      return NextResponse.json(data);
-
+      return NextResponse.json(data, { headers });
     } catch (graphError: any) {
-      console.error('❌ [API] LangGraph Execution Failed:', graphError.message);
-      
+      console.error("[API] Recommendation engine failed:", graphError.message);
+      const timedOut = graphError.message === "Request timed out";
+      const rateLimited = isRateLimitError(graphError);
+      const statusCode = timedOut ? 504 : rateLimited ? 503 : 500;
+
       return NextResponse.json(
-        { 
-          error: 'Internal Server Error',
-          message: graphError.message || 'Failed to process your style request',
-          statusCode: 500,
-          details: process.env.NODE_ENV === 'development' ? graphError.stack : undefined
+        {
+          error: timedOut
+            ? "Gateway Timeout"
+            : rateLimited
+              ? "Service Unavailable"
+              : "Internal Server Error",
+          message: timedOut
+            ? "The AI service took too long to respond. Please try again."
+            : rateLimited
+              ? "The AI service is temporarily busy. Please try again shortly."
+              : process.env.NODE_ENV === "development"
+                ? graphError.message || "Failed to process your style request"
+                : "Failed to process your style request",
+          statusCode,
+          details: process.env.NODE_ENV === "development" ? graphError.stack : undefined,
         } as APIErrorResponse,
-        { status: 500 }
+        { status: statusCode, headers }
       );
     }
-
   } catch (unexpectedError: any) {
-    console.error('💥 [API] Unexpected error:', unexpectedError);
-    
+    console.error("[API] Unexpected recommendation error:", unexpectedError);
+
     return NextResponse.json(
-      { 
-        error: 'Internal Server Error',
-        message: 'An unexpected error occurred',
+      {
+        error: "Internal Server Error",
+        message: "An unexpected error occurred",
         statusCode: 500,
-        details: process.env.NODE_ENV === 'development' ? unexpectedError.stack : undefined
+        details: process.env.NODE_ENV === "development" ? unexpectedError.stack : undefined,
       } as APIErrorResponse,
-      { status: 500 }
+      { status: 500, headers }
     );
   }
 }
 
 export async function OPTIONS(request: NextRequest) {
-  return new NextResponse(null, { 
-    status: 200,
+  const origin = getAllowedOrigin(request);
+
+  if (origin === false) {
+    return new NextResponse(null, { status: 403 });
+  }
+
+  return new NextResponse(null, {
+    status: 204,
     headers: {
-      'Access-Control-Allow-Methods': 'POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    }
+      ...corsHeaders(origin || null),
+      "Access-Control-Allow-Methods": "POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type",
+    },
   });
 }

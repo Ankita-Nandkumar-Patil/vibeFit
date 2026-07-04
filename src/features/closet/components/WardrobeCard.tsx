@@ -4,11 +4,7 @@ import React, { useState } from 'react';
 import { Heart, Edit2, Calendar } from 'lucide-react';
 import type { Database } from '@/types/database.types';
 
-type BaseWardrobeItem = Database["public"]["Tables"]["items"]["Row"];
-
-type WardrobeItem = BaseWardrobeItem & {
-  status: "extracting" | "completed" | "failed" | "duplicate";
-};
+type WardrobeItem = Database["public"]["Tables"]["items"]["Row"];
 
 interface WardrobeCardProps {
   item: WardrobeItem;
@@ -88,6 +84,8 @@ export default function WardrobeCard({
     return colors[hex?.toUpperCase()] || hex;
   };
 
+  const tags = item.tags ?? [];
+
   return (
     <div className="wardrobe-card group" onClick={() => onWear?.(item)}>
       {/* Image Container */}
@@ -166,15 +164,15 @@ export default function WardrobeCard({
         </div>
 
         {/* AI Tags */}
-        {item.tags && item.tags.length > 0 && (
+        {tags && tags.length > 0 && (
           <div className="flex flex-wrap gap-1 mb-3">
-            {item.tags.slice(0, 3).map((tag, index) => (
+            {tags.slice(0, 3).map((tag, index) => (
               <span
                 key={index}
                 className="text-[10px] uppercase tracking-wider text-[#666666]"
               >
                 {tag}
-                {index < Math.min(2, item.tags.length - 1) && ","}
+                {index < Math.min(2, tags.length - 1) && ","}
               </span>
             ))}
           </div>

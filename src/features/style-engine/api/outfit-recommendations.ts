@@ -16,7 +16,9 @@ export async function getOutfitRecommendation(
   const timeoutId = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT);
 
   try {
-    console.log('🎨 Requesting outfit recommendation via API route:', { vibe, userId });
+    if (process.env.NODE_ENV === 'development') {
+      console.log('Requesting outfit recommendation via API route:', { vibe, userId });
+    }
     
     const requestBody: VibeRequest = {
       vibe: vibe.trim(),
@@ -46,7 +48,9 @@ export async function getOutfitRecommendation(
     }
 
     const data = await response.json();
-    console.log('✅ Received outfit recommendation:', data);
+    if (process.env.NODE_ENV === 'development') {
+      console.log('Received outfit recommendation:', data);
+    }
 
     // Log debug information if available (development mode)
     if (data.debug) {
@@ -67,7 +71,7 @@ export async function getOutfitRecommendation(
 
     // Validate response structure
     if (!data.outfit_name || !data.styling_tips || !Array.isArray(data.items)) {
-      console.error('❌ Invalid response structure:', data);
+      console.error('Invalid recommendation response structure');
       throw new Error('Invalid recommendation format received');
     }
 
@@ -84,7 +88,7 @@ export async function getOutfitRecommendation(
     
     // Return a fallback recommendation for development
     if (process.env.NODE_ENV === 'development' && error.message.includes('Failed to reach')) {
-      console.log('🔄 Using fallback recommendation for development');
+      console.log('Using fallback recommendation for development');
       return getFallbackRecommendation(vibe);
     }
     
@@ -101,11 +105,13 @@ export async function fetchFromN8n(requestBody: VibeRequest): Promise<OutfitReco
   const timeoutId = setTimeout(() => controller.abort(), WEBHOOK_TIMEOUT);
 
   try {
-    console.log('🔗 [Server] Calling n8n webhook:', { 
-      url: N8N_WEBHOOK_URL,
-      vibe: requestBody.vibe,
-      userId: requestBody.user_id 
-    });
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[Server] Calling n8n webhook:', {
+        url: N8N_WEBHOOK_URL,
+        vibe: requestBody.vibe,
+        userId: requestBody.user_id
+      });
+    }
 
     const response = await fetch(N8N_WEBHOOK_URL, {
       method: 'POST',
@@ -134,7 +140,9 @@ export async function fetchFromN8n(requestBody: VibeRequest): Promise<OutfitReco
     }
 
     const data = await response.json();
-    console.log('📦 [Server] n8n response:', JSON.stringify(data, null, 2));
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[Server] n8n response:', JSON.stringify(data, null, 2));
+    }
     
     let recommendationData;
     
@@ -230,7 +238,9 @@ export async function fetchFromN8n(requestBody: VibeRequest): Promise<OutfitReco
  * Fallback recommendation for development/demo purposes
  */
 export function getFallbackRecommendation(vibe: string): OutfitRecommendation {
-  console.log('📦 Generating fallback recommendation for:', vibe);
+  if (process.env.NODE_ENV === 'development') {
+    console.log('Generating fallback recommendation for:', vibe);
+  }
   
   const recommendation: OutfitRecommendation = {
     outfit_name: "Modern Minimalist Ensemble",

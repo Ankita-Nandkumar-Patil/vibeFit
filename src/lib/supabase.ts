@@ -2,8 +2,16 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { Database } from '@/types/database.types'
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+function requireSupabaseEnv() {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+
+  if (!supabaseUrl || !supabaseAnonKey) {
+    throw new Error('Supabase environment variables are not configured.')
+  }
+
+  return { supabaseUrl, supabaseAnonKey }
+}
 
 /**
  * Creates a Supabase client for use in Server Actions, Route Handlers, and Server Components.
@@ -13,10 +21,11 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 
 export async function createClient() { // Add 'async'
   const cookieStore = await cookies() // Add 'await'
+  const { supabaseUrl, supabaseAnonKey } = requireSupabaseEnv()
 
   return createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabaseUrl,
+    supabaseAnonKey,
     {
       cookies: {
         get(name: string) {
@@ -39,6 +48,10 @@ export async function createClient() { // Add 'async'
 
 // Helper for vector operations
 export async function generateEmbedding(text: string): Promise<number[]> {
+  if (!process.env.OPENAI_API_KEY) {
+    throw new Error('OpenAI API key is not configured.')
+  }
+
   const response = await fetch('https://api.openai.com/v1/embeddings', {
     method: 'POST',
     headers: {
@@ -52,12 +65,17 @@ export async function generateEmbedding(text: string): Promise<number[]> {
     }),
   })
 
+  if (!response.ok) {
+    throw new Error('Embedding service request failed.')
+  }
+
   const data = await response.json()
   return data.data[0].embedding
 }
 
 // Storage helpers
 export function getStorageUrl(path: string): string {
+  const { supabaseUrl } = requireSupabaseEnv()
   return `${supabaseUrl}/storage/v1/object/public/wardrobe/${path}`
 }
 
