@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Sparkles, RotateCcw } from 'lucide-react';
 import type { OutfitRecommendation } from '../types';
+import { getWardrobeMatch } from "../../../helpers/uiHelpers"
 
 interface OutfitRevealProps {
   recommendation: OutfitRecommendation;
@@ -12,7 +13,8 @@ interface OutfitRevealProps {
 export default function OutfitReveal({ recommendation, onReset }: OutfitRevealProps) {
   const [activeItemIndex, setActiveItemIndex] = useState(0);
   const activeItem = recommendation.items[activeItemIndex];
-
+  const wardrobeMatch = getWardrobeMatch(activeItem.similarity);
+  
   const handlePrevious = () => {
     setActiveItemIndex((prev) => 
       prev === 0 ? recommendation.items.length - 1 : prev - 1
@@ -44,7 +46,7 @@ export default function OutfitReveal({ recommendation, onReset }: OutfitRevealPr
           <div className="aspect-[3/4] bg-[#F9F9F9] rounded-sm overflow-hidden">
             <img
               src={activeItem.image_url}
-              alt={activeItem.name || 'Recommended item'}
+              alt={activeItem.name || "Recommended item"}
               className="w-full h-full object-cover transform transition-transform duration-700 group-hover:scale-105"
             />
           </div>
@@ -74,19 +76,27 @@ export default function OutfitReveal({ recommendation, onReset }: OutfitRevealPr
           )}
 
           {/* Item Details Overlay */}
-          <div className="absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/60 to-transparent">
-            <div className="text-white space-y-2">
+          <div className="absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/70 via-black/20 to-transparent">
+            <div className="text-white space-y-3">
               {activeItem.name && (
-                <h3 className="text-lg font-light">{activeItem.name}</h3>
+                <h3 className="text-xl font-light">{activeItem.name}</h3>
               )}
-              <div className="flex items-center gap-4 text-sm">
-                {activeItem.brand && (
-                  <span className="opacity-90">{activeItem.brand}</span>
-                )}
-                {activeItem.color && (
-                  <span className="opacity-90">• {activeItem.color}</span>
-                )}
+
+              <div className="flex items-center gap-4 text-sm opacity-90">
+                {activeItem.brand && <span>{activeItem.brand}</span>}
+
+                {activeItem.color && <span>• {activeItem.color}</span>}
               </div>
+
+              {wardrobeMatch && (
+                <div
+                  className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-medium tracking-wide ${wardrobeMatch.color}`}
+                >
+                  {wardrobeMatch.label}
+                  {activeItem.similarity && activeItem.similarity >= 30 &&
+                    ` • ${Math.round(activeItem.similarity)}%`}
+                </div>
+              )}
             </div>
           </div>
 
@@ -98,9 +108,9 @@ export default function OutfitReveal({ recommendation, onReset }: OutfitRevealPr
                   key={index}
                   onClick={() => setActiveItemIndex(index)}
                   className={`w-2 h-2 rounded-full transition-all duration-300 ${
-                    index === activeItemIndex 
-                      ? 'w-8 bg-white' 
-                      : 'bg-white/50 hover:bg-white/75'
+                    index === activeItemIndex
+                      ? "w-8 bg-white"
+                      : "bg-white/50 hover:bg-white/75"
                   }`}
                   aria-label={`View item ${index + 1}`}
                 />
@@ -126,20 +136,26 @@ export default function OutfitReveal({ recommendation, onReset }: OutfitRevealPr
             {(recommendation.occasion || recommendation.season) && (
               <div className="flex flex-wrap gap-2">
                 {recommendation.occasion && (
-                  <span className="inline-flex items-center px-3 py-1 text-xs uppercase tracking-wider 
-                                 border border-[#E5E5E5] text-[#666666]">
+                  <span
+                    className="inline-flex items-center px-3 py-1 text-xs uppercase tracking-wider 
+                                 border border-[#E5E5E5] text-[#666666]"
+                  >
                     {recommendation.occasion}
                   </span>
                 )}
                 {recommendation.season && (
-                  <span className="inline-flex items-center px-3 py-1 text-xs uppercase tracking-wider 
-                                 border border-[#E5E5E5] text-[#666666]">
+                  <span
+                    className="inline-flex items-center px-3 py-1 text-xs uppercase tracking-wider 
+                                 border border-[#E5E5E5] text-[#666666]"
+                  >
                     {recommendation.season}
                   </span>
                 )}
                 {recommendation.confidence_score && (
-                  <span className="inline-flex items-center px-3 py-1 text-xs uppercase tracking-wider 
-                                 bg-[#1A1A1A] text-white">
+                  <span
+                    className="inline-flex items-center px-3 py-1 text-xs uppercase tracking-wider 
+                                 bg-[#1A1A1A] text-white"
+                  >
                     {Math.round(recommendation.confidence_score * 100)}% Match
                   </span>
                 )}
@@ -160,9 +176,9 @@ export default function OutfitReveal({ recommendation, onReset }: OutfitRevealPr
                     onClick={() => setActiveItemIndex(index)}
                     className={`aspect-square bg-[#F9F9F9] rounded-sm overflow-hidden 
                               transition-all duration-300 ${
-                                index === activeItemIndex 
-                                  ? 'ring-2 ring-[#1A1A1A]' 
-                                  : 'hover:shadow-lg'
+                                index === activeItemIndex
+                                  ? "ring-2 ring-[#1A1A1A]"
+                                  : "hover:shadow-lg"
                               }`}
                   >
                     <img

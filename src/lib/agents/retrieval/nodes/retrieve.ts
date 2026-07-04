@@ -13,8 +13,8 @@ export const retrieveNode = async (state: typeof RetrievalState.State) => {
 
   const { data, error } = await supabase.rpc('search_similar_items', {
     query_embedding: state.queryVector,
-    match_threshold: 0.4,
-    match_count: 5,
+    match_threshold: 0,
+    match_count: 8,
     filter_user_id: state.userId
   });
 
