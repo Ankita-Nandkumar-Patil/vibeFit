@@ -19,12 +19,15 @@ import { createClient } from '@/utils/supabase/client';
 import { useOutsideClick } from '@/hooks/useOutsideClick';
 import type { User as SupabaseUser } from '@supabase/supabase-js';
 
-const navItems = [
-  { href: '/', label: 'Home', icon: Home },
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutGrid },
-  { href: '/closet', label: 'My Closet', icon: Shirt },
-  { href: '/style-engine', label: 'Style Engine', icon: Sparkles },
+const publicNavItems = [{ href: "/", label: "Home", icon: Home }];
+
+const privateNavItems = [
+  { href: "/dashboard", label: "Dashboard", icon: LayoutGrid },
+  { href: "/closet", label: "My Closet", icon: Shirt },
+  { href: "/style-engine", label: "Style Engine", icon: Sparkles },
 ];
+
+const navItems = [...publicNavItems, ...privateNavItems];
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -100,7 +103,10 @@ export default function Navbar() {
 
             {/* Navigation Items */}
             <div className="flex items-center gap-8">
-              {navItems.map((item) => {
+              {(user
+                ? [...publicNavItems, ...privateNavItems]
+                : publicNavItems
+              ).map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.href);
                 return (
@@ -156,14 +162,14 @@ export default function Navbar() {
                           </p>
                         </div>
 
-                        <Link
+                        {/* <Link
                           href="/settings"
                           className="flex items-center gap-3 px-4 py-2 text-[10px] text-zinc-500 hover:text-[#0A0A0A] hover:bg-zinc-50 transition-colors uppercase tracking-widest"
                           onClick={() => setProfileDropdownOpen(false)}
                         >
                           <Settings className="w-3.5 h-3.5" />
                           Settings
-                        </Link>
+                        </Link> */}
 
                         <button
                           onClick={handleSignOut}
@@ -234,7 +240,10 @@ export default function Navbar() {
             className="absolute top-14 left-0 right-0 bg-white border-b border-[#E5E5E5] shadow-lg animate-in fade-in slide-in-from-top-2 duration-200"
           >
             <div className="py-2">
-              {navItems.map((item) => {
+              {(user
+                ? [...publicNavItems, ...privateNavItems]
+                : publicNavItems
+              ).map((item) => {
                 const Icon = item.icon;
                 const active = isActive(item.href);
                 return (
