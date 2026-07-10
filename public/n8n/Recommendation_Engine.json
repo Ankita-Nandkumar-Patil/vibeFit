@@ -81,7 +81,7 @@
           "parameters": [
             {
               "name": "Authorization",
-              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh2amp1dWZ4Z3p4ZWxmaGVraGhhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzMjQ4MDEsImV4cCI6MjA5MTkwMDgwMX0.bqfpLgpKqIrcGZ03kqv85bPqPuyUlwrFJ9P1w5_YZaM"
+              "value": "Bearer xxxx"
             }
           ]
         },
